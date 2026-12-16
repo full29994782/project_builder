@@ -3,7 +3,7 @@ import {
   ChevronDown, ChevronRight, ChevronUp, CircleHelp, FileText, Layers, ListChecks,
   LockKeyhole, Plus, RotateCw, Settings2, Trash2, X,
 } from 'lucide-react'
-import { roles, sections, type Role, type Section, type Settings, type Update } from './editor'
+import { roles, screenLimits, sections, type Role, type Section, type Settings, type Update } from './editor'
 import type { DrawerProps } from './useDrawerFocus'
 
 function ApiStatus() {
@@ -110,6 +110,31 @@ function Toggle({ label, checked, onChange }: {
   )
 }
 
+function ScreenField({ name, value, update }: {
+  name: keyof typeof screenLimits
+  value: string
+  update: Update
+}) {
+  const [rejected, setRejected] = useState(false)
+  const max = screenLimits[name]
+  const title = name === 'title'
+  return (
+    <div className="field">
+      <label>{title ? '페이지 이름' : '인사말 문구'}
+        <input value={value} placeholder={title ? '홈' : '안녕하세요,'}
+          aria-describedby={rejected ? 'length-warning' : undefined}
+          onChange={event => {
+            const text = event.target.value
+            const tooLong = [...text].length > max
+            setRejected(tooLong)
+            if (!tooLong) update({ [name]: text })
+          }} />
+      </label>
+      {rejected && <p role="alert" id="length-warning">{max}자를 초과해 이전 값을 유지했습니다.</p>}
+    </div>
+  )
+}
+
 export function Properties({ drawerProps, role, section, settings, update, onClose }: PropertiesProps) {
   const { color } = roles[role]
   const { icon: Icon, label } = sections[section]
@@ -123,10 +148,7 @@ export function Properties({ drawerProps, role, section, settings, update, onClo
         <h3><Icon />{label} 설정</h3>
         {section === 'page' && (
           <>
-            <label className="field">페이지 이름
-              <input value={settings.title} placeholder="홈" maxLength={24}
-                onChange={(event) => update({ title: event.target.value })} />
-            </label>
+            <ScreenField name="title" value={settings.title} update={update} />
             <label className="field">경로
               <span className="locked-field"><input value="/" readOnly /><LockKeyhole /></span>
             </label>
@@ -147,10 +169,7 @@ export function Properties({ drawerProps, role, section, settings, update, onClo
           </>
         )}
         {section === 'body' && (
-          <label className="field">인사말 문구
-            <input value={settings.greeting} maxLength={50} placeholder="안녕하세요,"
-              onChange={(event) => update({ greeting: event.target.value })} />
-          </label>
+          <ScreenField name="greeting" value={settings.greeting} update={update} />
         )}
       </div>
       {(section === 'page' || section === 'body') && (

@@ -1,0 +1,13 @@
+{
+  "project_name": "Workspace",
+  "include_user": true,
+  "include_admin": true,
+  "screen": {
+    "title": "홈",
+    "greeting": "안녕하세요,",
+    "showGreeting": true,
+    "showEmpty": true,
+    "showProfile": true,
+    "collapsed": false
+  }
+}

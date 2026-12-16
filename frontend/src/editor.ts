@@ -26,3 +26,16 @@ export const initialSettings = {
 
 export type Settings = typeof initialSettings
 export type Update = (changes: Partial<Settings>) => void
+
+export const screenLimits = { title: 24, greeting: 50 }
+
+export function screenError(screen: Settings) {
+  if (typeof screen.title !== 'string' || [...screen.title].length > screenLimits.title) {
+    return `페이지 이름을 ${screenLimits.title}자 이내로 수정하세요.`
+  }
+  if (typeof screen.greeting !== 'string' || [...screen.greeting].length > screenLimits.greeting) {
+    return `인사말을 ${screenLimits.greeting}자 이내로 수정하세요.`
+  }
+  if ([screen.showGreeting, screen.showEmpty, screen.showProfile, screen.collapsed]
+    .some(value => typeof value !== 'boolean')) return '홈 표시 옵션과 사이드바 설정을 확인하세요.'
+}

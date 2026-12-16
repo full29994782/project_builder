@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowLeft, ChevronRight, CloudOff, Eye, Files, Monitor, Settings2,
+  ArrowLeft, ChevronRight, CloudOff, Eye, Files, FolderPlus, Monitor, Settings2,
   ShieldCheck, Smartphone, UserRound,
 } from 'lucide-react'
 import { initialSettings, roles, type Role, type Section } from './editor'
 import { Pages, Properties, Requirements } from './Panels'
 import HomePreview from './HomePreview'
+import ProjectDialog from './ProjectDialog'
+import type { Generation } from './projects'
 import { useDrawerFocus } from './useDrawerFocus'
 
 const drawerQuery = window.matchMedia('(width < 1024px)')
@@ -16,6 +18,8 @@ function App() {
   const [settings, setSettings] = useState(initialSettings)
   const [section, setSection] = useState<Section>('page')
   const [preview, setPreview] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [lastGeneration, setLastGeneration] = useState<Generation | null>(null)
   const [phone, setPhone] = useState(false)
   const [narrow, setNarrow] = useState(drawerQuery.matches)
   const pagesButton = useRef<HTMLButtonElement>(null)
@@ -81,10 +85,22 @@ function App() {
             <CloudOff /> 임시 편집
           </span>
         )}
-        <button className="primary" onClick={() => { dismissDrawer(); setPreview(!preview) }}>
-          {preview ? <><ArrowLeft /> 편집기로</> : <><Eye /> 미리보기</>}
+        {!preview && (
+          <button className="create-project" aria-haspopup="dialog"
+            onClick={() => { dismissDrawer(); setCreating(true) }}>
+            <FolderPlus />프로젝트 생성
+          </button>
+        )}
+        <button className="primary" aria-label={preview ? '편집기로' : '미리보기'} onClick={() => { dismissDrawer(); setPreview(!preview) }}>
+          {preview ? <><ArrowLeft /> 편집기로</> : <><Eye /><span>미리보기</span></>}
         </button>
       </header>
+      {creating && (
+        <ProjectDialog screen={settings} resume={lastGeneration} onClose={generation => {
+          setLastGeneration(generation)
+          setCreating(false)
+        }} />
+      )}
 
       <div className="workspace" data-panel={panel} data-narrow={narrow}>
         {panel && <button className="panel-shade" tabIndex={-1} aria-label="패널 닫기" onClick={closeDrawer} />}

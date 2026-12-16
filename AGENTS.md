@@ -5,9 +5,10 @@ Project Builder의 목표는 한 프로젝트에서 사용자 홈과 관리자 �
 ## 현재 기능과 계획
 
 - **현재 편집 범위**는 홈 `/` 한 페이지다. 이 화면을 사용자·관리자 시점으로 전환한다. 페이지와 레이어를 선택해 이름·인사말·표시 옵션·메뉴 접힘을 편집하고, 모바일 보기와 전체 폭 미리보기로 확인한다. 두 역할은 설정을 공유한다. 경로는 읽기 전용이고 페이지 추가는 비활성이다.
-- **관리자 화면 수정**이 역할 미리보기 요청이면 `editor.ts`의 `roles.admin`과 `HomePreview.tsx`의 `data-role`을 확인한다. [현재 색상표](DESIGN.md#현재-색상표)에서는 관리자 홈 본문이 네이비이고 편집기는 밝은 색으로 고정된다. 두 홈 본문에 공통 라이트·다크 테마를 쓰는 것은 [목표 색상표](DESIGN.md#목표-색상표)의 설계안이다. 역할 전환 요청에 독립 `/admin` 경로나 로그인·권한 판정을 추가하지 않는다. 이 기능들은 아직 구현되지 않았다.
-- **요구사항 추가**는 편집기 하단의 임시 목록에 문장을 등록하는 동작이다. 편집 내용과 요구사항은 탭 메모리에만 남고 새로고침하면 초기화된다. 서버로 전송하지 않으며 API가 꺼져도 편집할 수 있어야 한다.
-- **현재 백엔드**는 FastAPI의 `GET /health`와 `GET /api/health`로 프로세스 상태를 확인한다. `users` 초기 리비전 `0001`은 오프라인 SQL을 생성할 수 있으며 실제 DB 사용은 보류 중이다.
+- **관리자 화면 수정**이 역할 미리보기 요청이면 `editor.ts`의 `roles.admin`과 `HomePreview.tsx`의 `data-role`을 확인한다. [현재 색상표](DESIGN.md#현재-색상표)에서는 관리자 홈 본문이 네이비이고 편집기는 밝은 색으로 고정된다. 두 홈 본문에 공통 라이트·다크 테마를 쓰는 것은 [목표 색상표](DESIGN.md#목표-색상표)의 설계안이다. 독립 `/admin` 경로는 생성된 앱에만 있다. 역할 전환은 로그인·권한 판정과 구분한다.
+- **요구사항 추가**는 편집기 하단의 임시 목록에 문장을 등록하는 동작이다. 편집 상태와 요구사항은 새로고침하면 초기화된다. 요구사항은 서버로 전송하지 않으며 API가 꺼져도 편집할 수 있어야 한다.
+- **[독립 프로젝트 생성](README.md#독립-프로젝트-생성)**은 현재 홈 설정과 생성 옵션을 로컬 FastAPI로 전송한다. [skeleton/](skeleton/)을 사용해 새 폴더에 선택한 구성과 문서를 만든다. 생성된 프론트엔드는 사용자 `/`와 관리자 `/admin` 중 선택한 경로만 제공한다. 편집기, 요구사항과 AI 호출은 포함하지 않는다.
+- **현재 백엔드**는 FastAPI의 `GET /health`와 `GET /api/health`로 프로세스 상태를 확인한다. `users` 초기 리비전 `0001`은 오프라인 SQL을 생성할 수 있다. 생성할 프로젝트 전용 PostgreSQL 연결·DB 생성·Alembic 적용은 [생성 API](backend/PROJECT_GENERATOR_REPORT.md)에서 선택한 경우에만 수행한다.
 - **향후 계획**은 프로젝트 저장·복원, 메뉴와 샘플 데이터 CRUD, 페이지·블록 편집, 프롬프트 복사와 결과 검토, 파일 내보내기 순이다. 각 단계의 검수 조건은 [구현 계획](PLAN.md)에 있다. 외부 AI API 자동 호출과 서버 저장은 후속 검토 대상이다.
 
 ## 작업 시작과 범위
@@ -25,6 +26,8 @@ Project Builder의 목표는 한 프로젝트에서 사용자 홈과 관리자 �
 | 역할·레이어·모바일·전체 폭 미리보기 | `App.tsx`의 `role`, `section`, `phone`, `preview`, `panel`과 [styles.css](frontend/src/styles.css)의 배치·미디어 쿼리 | [프론트엔드 검사](#프론트엔드-검사)와 선택·설정 유지 |
 | 속성·기본값·홈 표시 | [editor.ts](frontend/src/editor.ts)의 `sections`·`roles`·`initialSettings` → [Panels.tsx](frontend/src/Panels.tsx)의 `Pages`·`Properties` → [HomePreview.tsx](frontend/src/HomePreview.tsx). 패널은 [panels.css](frontend/src/panels.css), 홈은 [preview.css](frontend/src/preview.css) | 프론트엔드 검사와 두 역할의 속성·표시 비교 |
 | 요구사항·드로어 | `Panels.tsx`의 `Requirements`가 입력과 목록을 관리한다. `App`의 편집 패널과 `HomePreview`의 메뉴는 [useDrawerFocus.ts](frontend/src/useDrawerFocus.ts)를 공유한다 | 프론트엔드 검사와 [입력 및 초점 확인](#편집과-드로어-검수) |
+| 프로젝트 생성 | [ProjectDialog.tsx](frontend/src/ProjectDialog.tsx) → [projects.ts](frontend/src/projects.ts) → [api/projects.py](backend/app/api/projects.py) → [services/project_generator.py](backend/app/services/project_generator.py) | 변경한 쪽의 검사와 [생성 검수](#독립-프로젝트-생성-검수) |
+| 생성 화면과 템플릿 | [template_renderer.py](backend/app/services/template_renderer.py)의 `save_screen` → [generated.json](skeleton/frontend/src/generated.json) → [App.tsx](skeleton/frontend/src/App.tsx) | 임시 독립 폴더에서 설치와 빌드 후 선택한 경로와 메뉴 확인 |
 | API 상태·프록시 | `Panels.tsx`의 `ApiStatus` → [vite.config.ts](frontend/vite.config.ts)의 `server.proxy` → [backend/app/main.py](backend/app/main.py)의 `health` | 화면·Vite 변경은 프론트엔드 검사, 요청·응답·전달 방식 변경은 [개발 서버 연동](#개발-서버-연동)도 확인 |
 | FastAPI·의존성 | `backend/app/main.py`와 [backend/tests/test_health.py](backend/tests/test_health.py), [requirements.in](backend/requirements.in)과 [requirements.txt](backend/requirements.txt) | [백엔드 검사](#백엔드-검사). 상태 확인 계약 변경 시 개발 서버 연동도 확인 |
 | 모델·리비전·Alembic 설정 | [backend/app/models.py](backend/app/models.py)의 `Base.metadata`, [alembic.ini](backend/alembic.ini)의 `script_location`, [alembic/env.py](backend/alembic/env.py)의 실행 분기와 [versions/](backend/alembic/versions/) | 백엔드 검사와 [오프라인 SQL 검사](#오프라인-sql-검사) |
@@ -65,21 +68,29 @@ py -3.12 -m venv backend\.venv
 
 잠금 파일과 의존성 선언이 일치하는지 별도로 검증할 때만 루트에서 `pnpm.cmd --dir frontend install --frozen-lockfile`을 실행한다.
 
-**기본 실행·검사·오프라인 SQL 생성에는 DB, 실제 환경 파일, API 키가 필요 없다.** 앱 시작과 상태 확인에서 DB 연결·테이블 생성·외부 AI 호출을 하지 않는다. 설정 형식은 두 예시 파일만 확인한다. 실제 `.env` 파일을 열거나 덮어쓰지 않는다. 비밀값은 Git·코드·문서·로그·프론트엔드에 남기지 않는다.
+**기본 실행·검사·오프라인 SQL 생성에는 DB, 실제 환경 파일, API 키가 필요 없다.** 앱 시작과 상태 확인에서 DB 연결·테이블 생성·외부 AI 호출을 하지 않는다. 설정 형식은 각 구성의 `.env.example`에서만 확인한다. 실제 `.env` 파일을 열거나 덮어쓰지 않는다. 비밀값은 Git·코드·문서·로그·프론트엔드에 남기지 않는다.
 
 - [frontend/.env.example](frontend/.env.example)의 `VITE_API_PROXY_TARGET`에는 `/api`를 뺀 FastAPI 주소만 지정한다. 생략하거나 공백이면 `http://127.0.0.1:8000`을 쓴다. 주소 변경 후 Vite를 재시작한다. `VITE_` 값은 브라우저에 공개될 수 있다.
 - [backend/.env.example](backend/.env.example)의 `OPENAI_API_KEY`는 향후 서버 전용으로 비워 둔다. `DATABASE_URL`은 온라인 Alembic에서만 읽고 셸 값이 우선한다. PostgreSQL 생성·접속, 실제 DB와 비교하는 리비전 자동 생성, 온라인 적용·롤백은 별도 요청이 있을 때만 [DB 안내](docs/DATABASE.md)를 따라 진행한다.
 
 ## 프론트엔드 검사
 
-루트에서 다음 검사를 실행한다. 두 명령에는 개발 서버가 필요 없다.
+루트에서 다음 검사를 실행한다. 개발 서버가 필요 없다.
 
 ```powershell
 pnpm.cmd --dir frontend lint
 pnpm.cmd --dir frontend build
+node --experimental-strip-types --test frontend/tests/projects.test.mjs
 ```
 
-`lint`는 경고·오류 0건, `build`는 `tsc --noEmit`과 Vite 빌드가 모두 성공하고 `frontend/dist`가 생성되면 통과다. 별도 `test` 스크립트는 없다. 실패하면 첫 오류가 ESLint·타입 검사·번들 생성 중 어느 단계에서 발생했는지 확인하고 해당 소스나 설정을 수정한 뒤 같은 검사를 다시 실행한다.
+`lint`는 경고·오류 0건, `build`는 `tsc --noEmit`과 Vite 빌드가 모두 성공하고 `frontend/dist`가 생성되면 통과다. [Node 테스트](frontend/tests/projects.test.mjs)는 화면 설정 경계, 자동 추천과 경로, API 오류·비밀번호 보호를 확인한다. 실패하면 첫 오류가 발생한 단계의 소스나 설정을 수정한 뒤 같은 검사를 다시 실행한다.
+
+### 독립 프로젝트 생성 검수
+
+1. [프로젝트 생성 창](DESIGN.md#프로젝트-생성-창)을 열고 추천 이름을 각각 수정한 뒤 프로젝트명을 바꿔 직접 입력한 이름이 유지되는지 확인한다. 폴더 선택 취소, 중복 경로와 DB명, 포트 충돌, 구성·역할 미선택도 확인한다.
+2. 프론트엔드를 제외하면 두 역할을 끈다. 백엔드나 DB 생성을 제외하면 DB 확인과 마이그레이션을 생략한다. DB 생성 선택 시에는 모의 응답으로 연결·중복 확인을 검사한다. 비밀번호는 저장소, URL, 화면 요약, 오류나 생성된 프론트엔드에 노출하지 않는다.
+3. 생성과 재시도는 HTTP 202 접수 후 진행 응답으로 결과를 판단한다. 단계 이름·순서와 개수는 응답 배열을 따르고 `skipped`를 처리한 단계로 센다. 조회 오류 재확인과 실패 단계 재시도, 같은 설정 유지, 완료 후 실행 안내를 확인한다.
+4. 독립 프론트엔드는 포트가 치환된 임시 폴더의 `frontend`에서 `pnpm.cmd install --frozen-lockfile`, `pnpm.cmd lint`, `pnpm.cmd build`를 확인한다. `pnpm.cmd dev`로 선택한 경로에 직접 진입하고 새로고침 후 제목·인사말·표시 옵션·사이드바, 모바일 메뉴와 초점을 대조한다. `src/generated.json`에는 `project_name`, `include_user`, `include_admin`, `screen`만 넣는다.
 
 ### 편집과 드로어 검수
 
@@ -144,7 +155,7 @@ Set-Location backend
 ```
 
 - `pip check`는 `No broken requirements found.`가 나오면 통과다. 실패하면 가상환경 실행 파일과 `requirements.txt`의 고정 버전을 대조한다.
-- 현재 `test_health_routes` 한 건에서 두 경로의 HTTP 200과 JSON을 각각 검사한다. `Ran 1 test`와 `OK`를 확인한다. 실패하면 해당 경로와 실제 상태 코드·본문을 비교한다. 이 검사는 앱을 직접 호출하므로 프록시는 [개발 서버 연동](#개발-서버-연동)으로 확인한다.
+- `test_health_routes`에서 두 경로의 HTTP 200과 JSON을 각각 검사한다. [생성 테스트](backend/tests/test_generator.py)는 임시 폴더와 모의 DB를 사용한다. 전체 테스트의 `OK`를 확인한다. 실패하면 해당 경로와 실제 상태 코드·본문을 비교한다. 이 검사는 앱을 직접 호출하므로 프록시는 [개발 서버 연동](#개발-서버-연동)으로 확인한다.
 
 ## 오프라인 SQL 검사
 

@@ -1,0 +1,106 @@
+import { CircleCheck, CircleX, FolderOpen } from 'lucide-react'
+import { destination, states, type Job, type Project } from './projects'
+
+export function Review({ project: p }: { project: Project }) {
+  const { title, greeting, showGreeting, showEmpty, showProfile, collapsed } = p.screen
+  const roles = [p.include_user && '사용자 /', p.include_admin && '관리자 /admin'].filter(Boolean)
+  const options = [
+    p.create_env && '로컬 .env', p.install_dependencies && '의존성 설치', p.init_git && 'Git 초기화',
+  ].filter(Boolean)
+  return (
+    <>
+      <h3>생성할 프로젝트를 확인하세요</h3>
+      <dl className="review">
+        <dt>프로젝트명</dt><dd>{p.project_name}</dd>
+        {p.description && <><dt>설명</dt><dd>{p.description}</dd></>}
+        <dt>최종 경로</dt><dd>{destination(p)}</dd>
+        {p.include_frontend && (
+          <>
+            <dt>프론트엔드</dt><dd>{roles.join(' · ')} (포트 {p.frontend_port})</dd>
+            <dt>홈 화면</dt><dd>
+              {title.trim() || '홈'} · 메뉴 {collapsed ? '접힘' : '펼침'}<br />
+              {showGreeting ? '인사말 “' + greeting + '”' : '인사말 숨김'} · 프로필 {showProfile ? '표시' : '숨김'} · 빈 화면 안내 {showEmpty ? '표시' : '숨김'}
+            </dd>
+          </>
+        )}
+        {p.include_backend && <><dt>백엔드</dt><dd>FastAPI (포트 {p.backend_port})</dd></>}
+        <dt>데이터베이스</dt><dd>{p.create_db
+          ? <>{p.db_name} 생성 ({p.db_host}:{p.db_port} · {p.db_user})<br />Alembic {p.run_migrations ? '적용' : '생략'}</>
+          : 'DB 연결, 생성, 마이그레이션 생략'}</dd>
+        <dt>기본 파일</dt><dd>문서 7개 · .env.example</dd>
+        <dt>추가 옵션</dt><dd>{options.join(' · ') || '없음'}</dd>
+      </dl>
+      <p className="hint">확정하면 새 폴더를 만들고 선택한 작업을 실행합니다. 임시 요구사항은 포함되지 않습니다.</p>
+      {p.create_env && p.db_password && <p className="hint">새 프로젝트의 backend/.env에 비밀번호가 포함됩니다. 이 파일을 공유하지 마세요.</p>}
+    </>
+  )
+}
+
+function StartGuide({ project: p }: { project: Project }) {
+  const url = 'http://127.0.0.1:' + p.frontend_port
+  return (
+    <>
+      <div className="project-path"><FolderOpen /><div>생성 위치<strong>{destination(p)}</strong></div></div>
+      <h3>실행 방법</h3>
+      <p className="hint">새 프로젝트 폴더에서 구성별로 PowerShell 창을 열어 실행하세요.</p>
+      {p.include_frontend && (
+        <>
+          <pre>{['cd frontend', !p.install_dependencies && 'pnpm.cmd install --frozen-lockfile', 'pnpm.cmd dev'].filter(Boolean).join('\n')}</pre>
+          <div className="db-actions">
+            {p.include_user && <a href={url + '/'} target="_blank" rel="noreferrer">사용자 {url}/</a>}
+            {p.include_admin && <a href={url + '/admin'} target="_blank" rel="noreferrer">관리자 {url}/admin</a>}
+          </div>
+        </>
+      )}
+      {p.include_backend && (
+        <pre>{[
+          'cd backend', !p.install_dependencies && 'py -3.12 -m venv .venv',
+          !p.install_dependencies && '.\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt',
+          '.\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port ' + p.backend_port + ' --reload',
+        ].filter(Boolean).join('\n')}</pre>
+      )}
+    </>
+  )
+}
+
+export function Result({ job, project, passwordRequired, changePassword }: {
+  job: Job, project: Project, passwordRequired: boolean, changePassword: (password: string) => void
+}) {
+  const done = job.steps.filter(({ status }) => status === 'succeeded' || status === 'skipped').length
+  const failed = job.status === 'failed'
+  const success = job.status === 'succeeded'
+  return (
+    <>
+      <h3 role="status">
+        {success ? <CircleCheck /> : failed ? <CircleX /> : null}
+        {project.project_name} · 생성 {states[job.status]} ({done}/{job.steps.length})
+      </h3>
+      <progress aria-label="처리한 단계" max={job.steps.length || 1} value={done} />
+      <p className={failed ? 'project-error' : 'hint'} role={failed ? 'alert' : 'status'}>{job.message}</p>
+      {success && <StartGuide project={project} />}
+      {failed && (
+        <>
+          <p className="hint">원인을 해결한 뒤 같은 설정으로 실패한 단계부터 재시도하세요. 이미 생성된 폴더와 파일은 유지됩니다.</p>
+          {project.create_db && (
+            <>
+              <label>DB 비밀번호
+                <input type="password" autoComplete="new-password" value={project.db_password}
+                  required={passwordRequired} aria-describedby={passwordRequired ? 'retry-password' : undefined}
+                  onChange={e => changePassword(e.target.value)} />
+              </label>
+              {passwordRequired && <p className="hint" id="retry-password">창을 닫으면 비밀번호가 지워집니다. 재시도하려면 기존 비밀번호를 입력하세요.</p>}
+            </>
+          )}
+        </>
+      )}
+      <ol className="project-steps">
+        {job.steps.map(({ name, status, message }, i) => (
+          <li key={i} data-state={status}>
+            <span>{i + 1}. {name}</span><strong>{states[status]}</strong>
+            {message && message !== name + ' 완료' && <small>{message}</small>}
+          </li>
+        ))}
+      </ol>
+    </>
+  )
+}

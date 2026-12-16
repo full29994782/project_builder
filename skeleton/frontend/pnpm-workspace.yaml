@@ -1,0 +1,16 @@
+# Exact versions retained from the original lockfile with matching integrity hashes.
+minimumReleaseAgeExclude:
+  - '@babel/code-frame@7.29.20'
+  - '@babel/core@7.29.20'
+  - '@babel/generator@7.29.20'
+  - '@babel/helper-module-transforms@7.29.20'
+  - '@babel/helper-string-parser@7.29.20'
+  - '@babel/helper-validator-identifier@7.29.20'
+  - '@babel/helpers@7.29.20'
+  - '@babel/parser@7.29.20'
+  - '@babel/traverse@7.29.20'
+  - '@babel/types@7.29.20'
+  - 'caniuse-lite@1.0.30001834'
+  - 'ignore@7.0.18'
+  - 'lucide-react@1.92.0'
+  - 'vite@8.4.4'

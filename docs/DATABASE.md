@@ -1,12 +1,21 @@
 # PostgreSQL 및 스키마 변경 안내
 
-대상은 개발용 PostgreSQL 데이터베이스 `project_builder`입니다. 현재 단계에서는 DB를 만들거나 접속하지 않습니다. 서버를 시작하거나 상태 확인 API를 호출해도 테이블이 생성되지 않습니다. 아래 **오프라인 확인**까지는 PostgreSQL 없이 진행할 수 있습니다.
+Builder 자체의 개발용 PostgreSQL 데이터베이스는 `project_builder`입니다. 기본 실행과 상태 확인에는 DB가 필요 없으며 테이블을 자동 생성하지 않습니다. 아래 [오프라인 확인](#오프라인-확인)까지는 PostgreSQL 없이 진행할 수 있습니다.
+
+## 독립 프로젝트의 DB
+
+[프로젝트 생성](../README.md#독립-프로젝트-생성)에서 선택하는 DB는 생성물 전용입니다. Builder의 개발 DB 설정과 별개입니다.
+
+- 로컬 PostgreSQL의 `localhost`, `127.0.0.1` 또는 `::1`을 사용합니다. 기본 포트는 5432, 기본 사용자는 `postgres`입니다. 연결 테스트에는 관리 DB인 `postgres` 접속이 필요하며 새 DB를 만들 계정에는 생성 권한도 필요합니다.
+- **DB 생성**을 켜면 새 이름인지 확인합니다. 이름이 겹치면 다른 이름을 사용하세요. 새 DB에만 선택한 Alembic 마이그레이션을 적용합니다. DB 생성을 끄면 연결, 생성, 마이그레이션을 모두 건너뜁니다.
+- **로컬 `.env` 생성**을 선택하면 생성물의 `backend/.env`에 접속 정보가 들어갑니다. Git과 로그에 남기지 마세요. 프론트엔드의 `VITE_API_PROXY_TARGET`에는 로컬 API 주소만 지정합니다.
+- 생성 중 실패하면 완료한 작업이 남을 수 있습니다. 같은 탭에서 **프로젝트 생성**을 다시 열어 사유를 확인하세요. 창을 닫기 전에 비밀번호를 입력했다면 다시 입력한 뒤 재시도하세요. 이미 생성한 파일이나 DB를 임의로 덮어쓰거나 삭제하지 마세요. 생성 이후 절차는 [생성 프로젝트의 DB 안내](../skeleton/docs/DATABASE.md)를 참고하세요.
 
 ## 구성과 초기화 상태
 
 - `backend/app/models.py`에 SQLAlchemy 2의 `Base`와 `User` 모델을 정의했습니다. `Base.metadata`가 스키마 비교의 기준입니다.
 - `backend`에 `alembic.ini`, `alembic/env.py`, 리비전 템플릿과 첫 리비전이 이미 있으므로 Alembic을 다시 초기화하지 않습니다.
-- `alembic/env.py`의 오프라인 모드는 PostgreSQL 문법으로 SQL만 생성합니다. 온라인 모드는 명시한 `DATABASE_URL`과 psycopg 3 드라이버로 연결합니다. FastAPI 앱이 자동으로 마이그레이션을 실행하지 않습니다.
+- `alembic/env.py`의 오프라인 모드는 PostgreSQL 문법으로 SQL만 생성합니다. 온라인 모드는 명시한 `DATABASE_URL`과 psycopg 3 드라이버로 연결합니다. FastAPI 기동 시에는 마이그레이션을 실행하지 않습니다.
 - 첫 리비전 `0001`은 `users`를 만들고, Alembic이 적용 버전을 `alembic_version`에서 관리합니다. 실제 적용 전에는 이 테이블들이 존재한다고 가정하지 않습니다.
 
 | 테이블 | 열 | 의미 |

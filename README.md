@@ -1,6 +1,6 @@
 # Project Builder
 
-React + Vite + TypeScript 편집기와 FastAPI 상태 확인 API를 로컬에서 실행하는 초기 프로젝트입니다. 홈 화면을 사용자와 관리자 시점으로 전환해 볼 수 있습니다. 실행에 PostgreSQL, `.env`, API 키가 필요하지 않습니다.
+홈을 사용자와 관리자 시점으로 편집한 다음 [프로젝트 생성](#독립-프로젝트-생성)으로 독립 실행 폴더를 만듭니다. React·Vite·TypeScript 편집기와 FastAPI는 로컬에서 실행됩니다. 편집기 실행에는 PostgreSQL, 환경 파일, AI 키가 필요하지 않습니다.
 
 ## Windows에서 실행
 
@@ -79,9 +79,40 @@ flowchart TD
 - **하단 요구사항**에서는 문장을 입력한 다음 Enter 또는 추가 버튼으로 임시 목록을 만들고 개별 항목을 삭제할 수 있습니다.
 - 왼쪽 하단의 API 상태는 최초 로드와 새로 고침 버튼을 누를 때 확인합니다. API가 꺼져 있어도 화면 편집은 가능합니다.
 
-**현재 범위**는 홈 한 페이지의 편집과 미리보기입니다. 역할 전환은 화면 예시입니다. 편집 내용과 요구사항은 탭의 메모리에만 남으며 새로고침하면 사라집니다.
+**현재 편집 범위**는 홈 한 페이지입니다. 두 역할이 설정을 공유합니다. 편집 상태와 임시 요구사항은 새로고침하면 초기화됩니다. 이미 생성된 프로젝트 폴더는 유지됩니다.
 
 **향후 기능**인 페이지 추가, 영구 저장, 로그인·권한 판정, AI 자동 생성, 배포는 아직 구현하지 않았습니다.
+
+## 독립 프로젝트 생성
+
+[두 서버](#서버-실행)를 실행하고 편집기에서 홈을 확인한 뒤 상단 **프로젝트 생성**을 누릅니다. 전체 폭 미리보기에서는 **편집기로** 돌아오세요. 생성에는 로컬 FastAPI가 필요합니다. 외부 AI를 호출하지 않습니다.
+
+1. **기본 정보**에서 프로젝트명과 선택 사항인 설명을 입력합니다. **찾기**로 부모 폴더를 선택하거나 기존 로컬 폴더의 절대 경로를 입력하세요. 선택을 취소하면 이전 경로가 남습니다. 폴더명과 DB명은 자동 추천되며 각각 고칠 수 있습니다. 최종 경로는 Builder 저장소 밖의 새 폴더여야 합니다. 같은 이름의 파일이나 빈 폴더가 있어도 덮어쓰지 않습니다.
+2. **구성 및 설치**에서 프론트엔드와 백엔드 중 하나 이상을 선택합니다. 둘 다 기본 선택이며 포트는 각각 `5174`와 `8001`입니다. 프론트엔드에는 사용자 `/`와 관리자 `/admin` 중 하나 이상을 포함하세요. 두 서버의 포트는 달라야 합니다.
+3. **PostgreSQL** 기본값은 `localhost:5432`, 사용자 `postgres`입니다. DB명은 영문 소문자·숫자·밑줄 1~63자이며 숫자로 시작할 수 없습니다. **연결 테스트**와 **DB 중복 확인**으로 확인하세요. DB 생성을 선택하면 다음 단계 전에 중복을 확인합니다. 기존 DB는 사용하지 않습니다. **DB 생성**을 끄거나 백엔드를 빼면 DB 연결과 Alembic 적용을 모두 건너뜁니다.
+4. **설치 옵션**에서 로컬 `.env` 생성과 의존성 설치는 기본 선택이고 Git 초기화는 선택 사항입니다. 설치를 선택하면 패키지 다운로드가 필요할 수 있습니다. DB 생성과 Alembic도 기본 선택입니다. DB 없이 파일만 준비하려면 DB 생성과 의존성 설치를 끄세요. 새 폴더에는 항상 문서 7개와 선택한 구성의 `.env.example`이 포함됩니다.
+5. **최종 확인**에서 경로, 화면 설정, 포트, DB 및 설치 옵션을 검토하고 **생성 시작**을 누릅니다. **이전**으로 돌아가 수정할 수 있습니다. 비밀번호는 마스킹되며 Builder가 브라우저 저장소에 보관하지 않습니다. **로컬 `.env` 생성을 켜면 새 프로젝트의 `backend/.env`에 접속 정보가 기록됩니다.** 필요 없으면 끄세요. 비밀번호를 프로젝트명이나 설명에 적지 마세요.
+6. **생성 결과**에는 서버가 보낸 단계별 상태가 표시됩니다. 현재 15단계이며 건너뛴 단계도 처리 개수에 포함됩니다. 창을 닫아도 작업은 계속됩니다. **같은 탭에서 프로젝트 생성**을 다시 누르면 진행 상황이나 마지막 결과를 확인할 수 있습니다. 조회만 끊긴 경우 **진행 다시 확인**을 누르세요.
+7. 실패 사유를 해결한 뒤 **재시도**를 누르면 처음 제출한 화면과 옵션으로 실패한 단계부터 이어갑니다. 창을 닫으면 비밀번호가 지워지므로 처음 입력했다면 다시 입력하세요. 작업이 끝난 뒤 다른 프로젝트를 만들거나 이름 충돌을 해결하려면 **새 프로젝트 생성**을 누릅니다. 탭을 새로고침하면 이전 작업을 다시 열 수 없고, API를 재시작하면 서버의 작업 이력이 사라집니다.
+
+### 생성한 앱 실행
+
+생성 결과에 표시된 위치에서 PowerShell 창을 구성별로 열어 실행합니다. 다음은 기본 설치와 기본 포트를 사용한 경우입니다. 의존성 설치를 생략했다면 생성된 `README.md`나 결과 화면의 설치 명령을 먼저 실행하세요.
+
+```powershell
+# 창 1 · 생성한 프로젝트 루트
+pnpm.cmd --dir frontend dev
+```
+
+```powershell
+# 창 2 · 생성한 프로젝트 루트
+Set-Location backend
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
+```
+
+선택한 구성만 실행합니다. [사용자 홈](http://127.0.0.1:5174/)과 [관리자 홈](http://127.0.0.1:5174/admin)은 별도 경로입니다. 관리자만 포함하면 `/`에서 `/admin`으로 이동합니다. 경로 구분은 권한을 검사하지 않습니다. 생성된 프론트엔드는 `src/generated.json`의 프로젝트명·역할 선택·홈 설정으로 실행되며 편집기, 요구사항, AI 기능을 포함하지 않습니다.
+
+생성 폴더의 기본 문서는 `README.md`, `AGENTS.md`, `CLAUDE.md`, `DESIGN.md`, `PLAN.md`, `docs/DATABASE.md`, `docs/BACKEND_VERIFICATION.md`입니다. [프로젝트 생성 API 보고서](backend/PROJECT_GENERATOR_REPORT.md)에서 요청·응답과 재시도 조건을 확인할 수 있습니다.
 
 ## 개발 서버 연결
 
@@ -99,7 +130,7 @@ sequenceDiagram
     Note over UI: API 연결됨 표시
 ```
 
-편집 내용과 요구사항은 전송하지 않습니다. 상태 확인 API는 DB나 외부 AI 서비스를 호출하지 않습니다. 빌드한 정적 파일에는 개발 서버 프록시가 포함되지 않습니다.
+일반 편집과 상태 확인에서는 홈 설정이나 요구사항을 전송하지 않습니다. 프로젝트 생성 창의 설정 검사와 생성 요청에는 홈 설정이 포함됩니다. DB 접속 비밀번호는 DB 확인, 생성, 재시도에만 사용합니다. 프록시 대상은 신뢰하는 로컬 FastAPI 주소로 두세요. 빌드한 정적 파일에는 개발 서버 프록시가 포함되지 않습니다.
 
 ## 검증
 
@@ -118,6 +149,7 @@ Invoke-RestMethod http://127.0.0.1:5173/api/health
 ```powershell
 pnpm.cmd --dir frontend lint
 pnpm.cmd --dir frontend build
+node --experimental-strip-types --test frontend/tests/projects.test.mjs
 Set-Location backend
 .\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
@@ -140,7 +172,10 @@ Set-Location backend
 | --- | --- |
 | `frontend/src/App.tsx`, `Panels.tsx` | 편집기 배치, 속성, 요구사항 |
 | `frontend/src/HomePreview.tsx`, `preview.css` | 역할별 홈과 반응형 메뉴 |
-| `backend/app/main.py` | FastAPI 상태 확인 경로 |
+| [ProjectDialog.tsx](frontend/src/ProjectDialog.tsx), [projects.ts](frontend/src/projects.ts) | 프로젝트 생성 입력, 검증, 진행 조회, 재시도 |
+| [backend/app/main.py](backend/app/main.py), [api/projects.py](backend/app/api/projects.py) | FastAPI 상태 확인과 로컬 생성 API |
+| [backend/app/services/](backend/app/services/) | 폴더와 템플릿 처리, 새 DB 생성, 설치와 검증 |
+| [skeleton/](skeleton/) | 생성 프로젝트용 문서, 프론트엔드와 백엔드 원본 |
 | `backend/app/models.py`, `backend/alembic/` | SQLAlchemy 모델과 Alembic 스키마 이력 |
 | [docs/DATABASE.md](docs/DATABASE.md) | PostgreSQL 준비, 변경, 롤백 절차 |
 
