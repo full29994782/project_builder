@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ChevronDown, ChevronRight, ChevronUp, CircleHelp, FileText, Layers, ListChecks,
   LockKeyhole, Plus, RotateCw, Settings2, Trash2, X,
@@ -30,8 +30,12 @@ function ApiStatus() {
     <div className="api-status">
       <span data-state={status} role="status">API {status}</span>
       <button
-        title="API 연결 다시 확인" disabled={status === '확인 중'}
-        onClick={() => { setStatus('확인 중'); setAttempt(attempt + 1) }}
+        title="API 연결 다시 확인" aria-disabled={status === '확인 중'}
+        onClick={() => {
+          if (status === '확인 중') return
+          setStatus('확인 중')
+          setAttempt(attempt + 1)
+        }}
       >
         <RotateCw />
       </button>
@@ -167,10 +171,29 @@ export function Properties({ drawerProps, role, section, settings, update, onClo
 }
 
 export function Requirements() {
-  const [items, setItems] = useState<string[]>([])
+  const [items, setItems] = useState<{ id: number, text: string }[]>([])
   const [draft, setDraft] = useState('')
   const [expanded, setExpanded] = useState(true)
+  const nextId = useRef(0)
+  const listRef = useRef<HTMLUListElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const removedIndex = useRef<number | null>(null)
   const text = draft.trim()
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const index = removedIndex.current
+    if (index !== null) {
+      removedIndex.current = null
+      const next = list?.children[Math.min(index, items.length - 1)]?.querySelector('button')
+      const target = next ?? inputRef.current
+      target?.focus()
+    } else if (list?.lastElementChild) {
+      // 목록보다 긴 항목은 첫 줄부터 보이게 한다.
+      list.scrollTop = list.scrollHeight - list.lastElementChild.clientHeight
+      inputRef.current?.focus({ preventScroll: true })
+    }
+  }, [items])
 
   return (
     <section className="requirements" aria-label="요구사항">
@@ -181,11 +204,14 @@ export function Requirements() {
       {expanded && (
         <>
           {items.length > 0 && (
-            <ul>
+            <ul ref={listRef}>
               {items.map((item, index) => (
-                <li key={index}>
-                  <span>{item}</span>
-                  <button title="요구사항 삭제" onClick={() => setItems(items.filter((_, i) => i !== index))}><Trash2 /></button>
+                <li key={item.id}>
+                  <span>{item.text}</span>
+                  <button title="요구사항 삭제" aria-label={`${index + 1}번 요구사항 삭제`} onClick={() => {
+                    removedIndex.current = index
+                    setItems(items.filter(({ id }) => id !== item.id))
+                  }}><Trash2 /></button>
                 </li>
               ))}
             </ul>
@@ -193,10 +219,10 @@ export function Requirements() {
           <form onSubmit={(event) => {
             event.preventDefault()
             if (!text) return
-            setItems([...items, text])
+            setItems([...items, { id: nextId.current++, text }])
             setDraft('')
           }}>
-            <input aria-label="새 요구사항" placeholder="필요한 기능이나 화면을 입력하세요" value={draft}
+            <input ref={inputRef} aria-label="새 요구사항" placeholder="필요한 기능이나 화면을 입력하세요" value={draft}
               maxLength={500} onChange={(event) => setDraft(event.target.value)} />
             <button className="primary" disabled={!text}><Plus />추가</button>
           </form>

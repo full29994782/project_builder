@@ -1,20 +1,21 @@
-import { useState, type CSSProperties } from 'react'
+import type { CSSProperties } from 'react'
 import { Box, House, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { roles, type Role, type Settings } from './editor'
-import { useDrawerFocus } from './useDrawerFocus'
+import type { DrawerProps } from './useDrawerFocus'
 import './preview.css'
 
 type Props = {
   role: Role
   settings: Settings
   drawer: boolean
+  drawerProps?: DrawerProps
+  onOpenMenu: (button: HTMLButtonElement) => void
+  onCloseMenu: () => void
   onCollapse: () => void
 }
 
-export default function HomePreview({ role, settings, drawer, onCollapse }: Props) {
-  const [open, setOpen] = useState(false)
-  const closeMenu = () => setOpen(false)
-  const { triggerRef, drawerProps } = useDrawerFocus(open, closeMenu)
+export default function HomePreview({ role, settings, drawer, drawerProps, onOpenMenu, onCloseMenu, onCollapse }: Props) {
+  const open = !!drawerProps
   const { title, collapsed, showProfile, showGreeting, greeting, showEmpty } = settings
   const { color, initial, label } = roles[role]
   const page = title.trim() || '홈'
@@ -26,15 +27,15 @@ export default function HomePreview({ role, settings, drawer, onCollapse }: Prop
       style={{ '--home-bg': color } as CSSProperties}
       data-role={role} data-drawer={drawer} data-collapsed={!drawer && collapsed}
     >
-      {open && <button className="drawer-shade" tabIndex={-1} aria-label="메뉴 배경 닫기" onClick={closeMenu} />}
+      {open && <button className="drawer-shade" tabIndex={-1} aria-label="메뉴 배경 닫기" onClick={onCloseMenu} />}
       {(!drawer || open) && (
-        <nav className="home-sidebar" aria-label="미리보기 메뉴" {...(open && drawerProps)}>
+        <nav className="home-sidebar" aria-label="미리보기 메뉴" {...drawerProps}>
           <div className="home-brand">
             <Box />
             <strong>Workspace</strong>
-            {drawer && <button aria-label="메뉴 닫기" onClick={closeMenu}><X /></button>}
+            {drawer && <button aria-label="메뉴 닫기" onClick={onCloseMenu}><X /></button>}
           </div>
-          <button className="home-link" aria-current="page" title={page} onClick={closeMenu}>
+          <button className="home-link" aria-current="page" title={page} onClick={onCloseMenu}>
             <House /><span>{page}</span>
           </button>
         </nav>
@@ -43,17 +44,14 @@ export default function HomePreview({ role, settings, drawer, onCollapse }: Prop
         <div className="home-topbar">
           <button
             title={toggle} aria-label={toggle} aria-expanded={drawer ? open : !collapsed}
-            onClick={drawer ? (event) => {
-              triggerRef.current = event.currentTarget
-              setOpen(true)
-            } : onCollapse}
+            onClick={drawer ? (event) => onOpenMenu(event.currentTarget) : onCollapse}
           >
             {drawer ? <Menu /> : collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
           </button>
           <strong>{page}</strong>
           {showProfile && <span className="profile"><b>{initial}</b>{label}</span>}
         </div>
-        <div className="home-body">
+        <div className="home-body" role="region" aria-label="홈 본문" tabIndex={showGreeting || showEmpty ? 0 : undefined}>
           {showGreeting && <h2>{greeting} <span>{label}님!</span></h2>}
           {showEmpty && (
             <div className="empty-home">

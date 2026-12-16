@@ -1,12 +1,12 @@
 # Project Builder 백엔드 검증 결과
 
-2026-12-16 · Windows PowerShell 5.1 · 첫 커밋 전 `main` 로컬 파일 기준
+최초 검증 · 2026-12-16 · Windows PowerShell 5.1 · 첫 커밋 전 `main` 로컬 파일 기준
 
 DB와 키가 없는 상태로 API와 오프라인 마이그레이션 검증을 통과했다. 환경변수 예시를 백엔드와 프론트엔드로 분리한 뒤 기본 포트와 변경 포트에서 프록시 연결을 다시 확인했다. 파일 복사 방법은 [README](../README.md)의 환경변수 설정을 따른다.
 
 ## 항목별 결과
 
-표의 `& $python`은 저장소 루트에서 `Set-Location backend` 후 `$python = ".\.venv\Scripts\python.exe"`로 지정한 실행 파일이다. 줄 번호는 검증 당시 기준이다.
+표의 `& $python`은 저장소 루트에서 `Set-Location backend` 후 `$python = ".\.venv\Scripts\python.exe"`로 지정한 실행 파일이다. 근거 경로와 줄 번호는 최초 검증 당시 기준이다. 당시 Alembic 스크립트는 `backend/migrations/`에 있었고, 현재는 [backend/alembic/](../backend/alembic/)에 있다.
 
 | 항목 | 결과 | 실행 명령과 확인 결과 | 근거 |
 | --- | --- | --- | --- |
@@ -43,3 +43,18 @@ DB와 키가 없는 상태로 API와 오프라인 마이그레이션 검증을 �
 - DB 생성, 접속, 쿼리, 온라인 Alembic 적용·비교·리비전 생성·롤백은 실행하지 않았다. 계정 권한, 실제 스키마와 복구 가능성은 검증 전이다. 초기 롤백은 `users` 데이터를 삭제한다.
 - 기존 가상환경을 재사용했다. 새 가상환경 설치와 다른 운영체제는 검증하지 않았다. 다른 폴더명으로 가상환경을 만들 경우 Git 제외 여부를 확인해야 한다.
 - 프론트엔드 의존성은 기존 설치본을 사용했다. GitHub에서의 직접 렌더링, 영구 저장·인증·AI 동작은 확인하지 않았다. 실제 데이터나 API 키를 사용하지 않았다.
+
+## 2026-12-16 재검증 · Alembic 경로 변경 후
+
+첫 커밋 `0542605`의 `backend/migrations/`와 현재 로컬 `main`의 `backend/alembic/`을 대조했다. `env.py`, `script.py.mako`, `versions/0001_create_users.py` 세 파일의 Git 해시가 각각 일치했다. [backend/alembic.ini](../backend/alembic.ini)의 `script_location = %(here)s/alembic`은 현재 경로를 가리킨다.
+
+`backend`에서 기존 가상환경의 Python 3.12.6으로 아래 명령을 실행했다. 실제 DB에 접속하거나 SQL을 적용하지 않았다.
+
+| 명령 | 확인 결과 |
+| --- | --- |
+| `& $python -m alembic heads`, `& $python -m alembic history` | 단일 헤드 `0001 (head)`와 이력 `<base> -> 0001 (head)`를 확인했다. |
+| `& $python -m alembic upgrade head --sql` | `alembic_version`과 `users` 테이블을 생성하고 버전 `0001`을 삽입하는 SQL을 출력했다. |
+| `& $python -m alembic downgrade 0001:base --sql` | `users` 테이블과 `alembic_version`의 `0001` 행을 삭제하는 SQL을 출력했다. 버전 테이블은 유지한다. |
+| `& $python -m pip check`, `& $python -m unittest discover -s tests -v` | 의존성 오류가 없었고 두 상태 확인 경로를 검사하는 테스트 1건이 통과했다. |
+
+셸에서 `UVICORN_HOST=0.0.0.0`, `UVICORN_PORT=9999`를 지정하고 [README의 백엔드 실행 명령](../README.md#서버-실행)으로 기동했다. 실제 수신 주소는 `127.0.0.1:8000`이었고 GET `/health`와 `/api/health` 모두 HTTP 200과 `{"status":"ok"}`를 반환했다. 5173 포트에 Vite가 실행 중이지 않아 프록시 경유 요청은 재검증하지 않았다. 확인 후 백엔드를 종료하고 8000 포트가 비었음을 확인했다.

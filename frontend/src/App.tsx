@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft, ChevronRight, CloudOff, Eye, Files, Monitor, Settings2,
   ShieldCheck, Smartphone, UserRound,
@@ -9,6 +9,7 @@ import HomePreview from './HomePreview'
 import { useDrawerFocus } from './useDrawerFocus'
 
 const drawerQuery = window.matchMedia('(width < 1024px)')
+type Drawer = 'pages' | 'properties' | 'menu'
 
 function App() {
   const [role, setRole] = useState<Role>('user')
@@ -17,19 +18,36 @@ function App() {
   const [preview, setPreview] = useState(false)
   const [phone, setPhone] = useState(false)
   const [narrow, setNarrow] = useState(drawerQuery.matches)
-  const [panel, setPanel] = useState<'pages' | 'properties' | null>(null)
-  const closePanel = () => setPanel(null)
-  const { triggerRef, drawerProps } = useDrawerFocus(panel, closePanel)
+  const pagesButton = useRef<HTMLButtonElement>(null)
+  const propertiesButton = useRef<HTMLButtonElement>(null)
+  const [activeDrawer, setActiveDrawer] = useState<Drawer | null>(null)
+  const panel = activeDrawer === 'menu' ? null : activeDrawer
+  const closeDrawer = () => setActiveDrawer(null)
+  const { triggerRef, drawerProps } = useDrawerFocus(activeDrawer, closeDrawer)
 
-  function openPanel(name: 'pages' | 'properties', button: HTMLButtonElement) {
+  function openDrawer(name: Drawer, button: HTMLButtonElement) {
     triggerRef.current = button
-    setPanel(name)
+    setActiveDrawer(name)
+  }
+
+  function dismissDrawer() {
+    triggerRef.current = null
+    closeDrawer()
   }
 
   useEffect(() => {
     const resize = () => {
+      if (drawerQuery.matches) {
+        // 고정 패널이 숨겨지기 전에 그 안에 있던 초점만 옮긴다.
+        const focused = document.activeElement
+        if (focused?.closest('.pages')) pagesButton.current?.focus()
+        if (focused?.closest('.properties')) propertiesButton.current?.focus()
+        if (focused?.closest('.home-sidebar')) {
+          focused.closest('.home-preview')?.querySelector<HTMLButtonElement>('.home-topbar button')?.focus()
+        }
+      }
       setNarrow(drawerQuery.matches)
-      setPanel(null)
+      setActiveDrawer(null)
     }
     drawerQuery.addEventListener('change', resize)
     return () => drawerQuery.removeEventListener('change', resize)
@@ -37,14 +55,14 @@ function App() {
 
   function selectSection(next: Section) {
     setSection(next)
-    if (narrow) setPanel('properties')
+    if (narrow) setActiveDrawer('properties')
   }
 
   const drawer = narrow || (phone && !preview)
   const roleButtons = (
     <div className="segmented roles" role="group" aria-label="미리보기 역할">
       {(['user', 'admin'] as const).map((item) => (
-        <button key={item} aria-pressed={role === item} onClick={() => setRole(item)}>
+        <button key={item} aria-pressed={role === item} onClick={() => { dismissDrawer(); setRole(item) }}>
           {item === 'user' ? <UserRound /> : <ShieldCheck />}
           {roles[item].label}
         </button>
@@ -63,42 +81,43 @@ function App() {
             <CloudOff /> 임시 편집
           </span>
         )}
-        <button className="primary" onClick={() => { setPreview(!preview); setPanel(null) }}>
+        <button className="primary" onClick={() => { dismissDrawer(); setPreview(!preview) }}>
           {preview ? <><ArrowLeft /> 편집기로</> : <><Eye /> 미리보기</>}
         </button>
       </header>
 
-      <div className="workspace" data-panel={panel}>
-        {panel && <button className="panel-shade" tabIndex={-1} aria-label="패널 닫기" onClick={closePanel} />}
+      <div className="workspace" data-panel={panel} data-narrow={narrow}>
+        {panel && <button className="panel-shade" tabIndex={-1} aria-label="패널 닫기" onClick={closeDrawer} />}
         <Pages
           title={settings.title.trim() || '홈'} selected={section}
           drawerProps={panel === 'pages' ? drawerProps : undefined}
-          onSelect={selectSection} onClose={closePanel}
+          onSelect={selectSection} onClose={closeDrawer}
         />
         <main inert={!!panel}>
           {!preview && (
             <div className="toolbar">
-              <button className="mobile-control" aria-label="페이지 목록" onClick={(event) => openPanel('pages', event.currentTarget)}>
+              <button ref={pagesButton} className="mobile-control" aria-label="페이지 목록" onClick={(event) => openDrawer('pages', event.currentTarget)}>
                 <Files />
               </button>
               <div className="segmented devices" role="group" aria-label="미리보기 화면 크기">
-                <button aria-pressed={!phone} title="화면에 맞춤" onClick={() => setPhone(false)}>
+                <button aria-pressed={!phone} title="화면에 맞춤" onClick={() => { dismissDrawer(); setPhone(false) }}>
                   <Monitor />
                 </button>
-                <button aria-pressed={phone} title="모바일" onClick={() => setPhone(true)}>
+                <button aria-pressed={phone} title="모바일" onClick={() => { dismissDrawer(); setPhone(true) }}>
                   <Smartphone />
                 </button>
               </div>
               {roleButtons}
-              <button className="mobile-control" aria-label="속성 열기" onClick={(event) => openPanel('properties', event.currentTarget)}>
+              <button ref={propertiesButton} className="mobile-control" aria-label="속성 열기" onClick={(event) => openDrawer('properties', event.currentTarget)}>
                 <Settings2 />
               </button>
             </div>
           )}
           <div className={phone && !preview ? 'stage phone' : 'stage'}>
             <HomePreview
-              key={drawer ? `drawer-${role}-${preview}` : 'desktop'}
               role={role} settings={settings} drawer={drawer}
+              drawerProps={activeDrawer === 'menu' ? drawerProps : undefined}
+              onOpenMenu={(button) => openDrawer('menu', button)} onCloseMenu={closeDrawer}
               onCollapse={() => setSettings({ ...settings, collapsed: !settings.collapsed })}
             />
           </div>
@@ -108,7 +127,7 @@ function App() {
           role={role} section={section} settings={settings}
           update={(changes) => setSettings({ ...settings, ...changes })}
           drawerProps={panel === 'properties' ? drawerProps : undefined}
-          onClose={closePanel}
+          onClose={closeDrawer}
         />
       </div>
     </div>

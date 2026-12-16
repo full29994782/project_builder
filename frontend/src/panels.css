@@ -105,6 +105,7 @@
 .field + .field { margin-top: 16px; }
 .field input, .locked-field {
   height: 37px;
+  background: white;
   border: 1px solid #d9dfe9;
   border-radius: 7px;
   width: 100%;
@@ -116,7 +117,7 @@
 .locked-field {
   display: flex;
   align-items: center;
-  color: var(--muted);
+  color: var(--sub);
   background: #f8f9fc;
   border-color: var(--line);
 }
@@ -168,7 +169,7 @@
 }
 .swatch i { width: 16px; height: 16px; border: 1px solid #1a28441e; border-radius: 4px; }
 .property-group p, .requirements p {
-  color: var(--muted);
+  color: var(--sub);
   font-size: 12px;
   margin-top: 12px;
   line-height: 1.5;
@@ -185,8 +186,7 @@
   align-items: center;
 }
 .requirements form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-light); }
-.requirements input { flex: 1; border: none; height: 32px; min-width: 0; outline: none; }
-.requirements input::placeholder { color: #8390a6; }
+.requirements input { flex: 1; border: none; height: 32px; min-width: 0; outline: none; background: white; }
 .requirements .primary { height: 32px; gap: 4px; padding: 0 13px; font-size: 13px; }
 .requirements p { display: flex; align-items: center; gap: 6px; margin: 9px 20px 15px; }
 .requirements p svg { width: 14px; }

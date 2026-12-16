@@ -5,8 +5,8 @@
 ## 구성과 초기화 상태
 
 - `backend/app/models.py`에 SQLAlchemy 2의 `Base`와 `User` 모델을 정의했습니다. `Base.metadata`가 스키마 비교의 기준입니다.
-- `backend`에서 `python -m alembic init migrations`로 Alembic을 한 번 초기화했습니다. `alembic.ini`, `migrations/env.py`, 리비전 템플릿과 첫 리비전이 이미 있으므로 다시 초기화하지 않습니다.
-- `migrations/env.py`의 오프라인 모드는 PostgreSQL 문법으로 SQL만 생성합니다. 온라인 모드는 명시한 `DATABASE_URL`과 psycopg 3 드라이버로 연결합니다. FastAPI 앱이 자동으로 마이그레이션을 실행하지 않습니다.
+- `backend`에 `alembic.ini`, `alembic/env.py`, 리비전 템플릿과 첫 리비전이 이미 있으므로 Alembic을 다시 초기화하지 않습니다.
+- `alembic/env.py`의 오프라인 모드는 PostgreSQL 문법으로 SQL만 생성합니다. 온라인 모드는 명시한 `DATABASE_URL`과 psycopg 3 드라이버로 연결합니다. FastAPI 앱이 자동으로 마이그레이션을 실행하지 않습니다.
 - 첫 리비전 `0001`은 `users`를 만들고, Alembic이 적용 버전을 `alembic_version`에서 관리합니다. 실제 적용 전에는 이 테이블들이 존재한다고 가정하지 않습니다.
 
 | 테이블 | 열 | 의미 |
