@@ -1,0 +1,29 @@
+# Local configuration
+.env
+.env.*
+!.env.example
+*.local
+.python-version
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+
+# Frontend
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# Editor and OS files
+.idea/
+.vscode/
+*.log
+Thumbs.db
+.DS_Store

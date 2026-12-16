@@ -1,0 +1,208 @@
+import { useEffect, useState } from 'react'
+import {
+  ChevronDown, ChevronRight, ChevronUp, CircleHelp, FileText, Layers, ListChecks,
+  LockKeyhole, Plus, RotateCw, Settings2, Trash2, X,
+} from 'lucide-react'
+import { roles, sections, type Role, type Section, type Settings, type Update } from './editor'
+import type { DrawerProps } from './useDrawerFocus'
+
+function ApiStatus() {
+  const [status, setStatus] = useState<'확인 중' | '연결됨' | '연결 안 됨'>('확인 중')
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 5000)
+    let active = true
+    fetch('/api/health', { signal: controller.signal })
+      .then(async (response) => response.ok && (await response.json()).status === 'ok')
+      .then((ok) => { if (active) setStatus(ok ? '연결됨' : '연결 안 됨') })
+      .catch(() => { if (active) setStatus('연결 안 됨') })
+      .finally(() => clearTimeout(timer))
+    return () => {
+      active = false
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [attempt])
+
+  return (
+    <div className="api-status">
+      <span data-state={status} role="status">API {status}</span>
+      <button
+        title="API 연결 다시 확인" disabled={status === '확인 중'}
+        onClick={() => { setStatus('확인 중'); setAttempt(attempt + 1) }}
+      >
+        <RotateCw />
+      </button>
+    </div>
+  )
+}
+
+type PagesProps = {
+  drawerProps?: DrawerProps
+  title: string
+  selected: Section
+  onSelect: (section: Section) => void
+  onClose: () => void
+}
+
+export function Pages({ drawerProps, title, selected, onSelect, onClose }: PagesProps) {
+  const [expanded, setExpanded] = useState(true)
+
+  return (
+    <aside className="pages panel" aria-label="페이지와 레이어" {...drawerProps}>
+      <h2><FileText />페이지<span className="count">1</span>
+        <button className="mobile-control" aria-label="페이지 닫기" onClick={onClose}><X /></button>
+      </h2>
+      <div className="page-list">
+        <button className="current-page" aria-current="page" onClick={() => onSelect('page')}>
+          <sections.page.icon /><span>{title}</span>
+        </button>
+        <button className="add-page" disabled><Plus />페이지 추가<small>준비 중</small></button>
+      </div>
+      <div className="layers">
+        <button className="layers-toggle" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+          <Layers />레이어{expanded ? <ChevronDown /> : <ChevronRight />}
+        </button>
+        {expanded && (
+          <div className="tree">
+            {(['header', 'sidebar', 'body'] as const).map((id) => {
+              const { label, icon: Icon } = sections[id]
+              return (
+                <button key={id} aria-pressed={selected === id} onClick={() => onSelect(id)}>
+                  <Icon />{label}
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+      <ApiStatus />
+    </aside>
+  )
+}
+
+type PropertiesProps = {
+  drawerProps?: DrawerProps
+  role: Role
+  section: Section
+  settings: Settings
+  update: Update
+  onClose: () => void
+}
+
+function Toggle({ label, checked, onChange }: {
+  label: string
+  checked: boolean
+  onChange: (value: boolean) => void
+}) {
+  return (
+    <label className="switch-row">
+      {label}
+      <input type="checkbox" role="switch" checked={checked}
+        onChange={(event) => onChange(event.target.checked)} />
+    </label>
+  )
+}
+
+export function Properties({ drawerProps, role, section, settings, update, onClose }: PropertiesProps) {
+  const { color } = roles[role]
+  const { icon: Icon, label } = sections[section]
+
+  return (
+    <aside className="properties panel" aria-label="속성" {...drawerProps}>
+      <h2><Settings2 />속성
+        <button className="mobile-control" aria-label="속성 닫기" onClick={onClose}><X /></button>
+      </h2>
+      <div className="property-group">
+        <h3><Icon />{label} 설정</h3>
+        {section === 'page' && (
+          <>
+            <label className="field">페이지 이름
+              <input value={settings.title} placeholder="홈" maxLength={24}
+                onChange={(event) => update({ title: event.target.value })} />
+            </label>
+            <label className="field">경로
+              <span className="locked-field"><input value="/" readOnly /><LockKeyhole /></span>
+            </label>
+          </>
+        )}
+        {section === 'header' && (
+          <>
+            <div className="value-row">높이<span>56 px</span></div>
+            <Toggle label="프로필 표시" checked={settings.showProfile} onChange={(showProfile) => update({ showProfile })} />
+          </>
+        )}
+        {section === 'sidebar' && (
+          <>
+            <div className="value-row">펼친 너비<span>220 px</span></div>
+            <div className="value-row">접힌 너비<span>72 px</span></div>
+            <Toggle label="사이드바 접기" checked={settings.collapsed} onChange={(collapsed) => update({ collapsed })} />
+            <p>1024px 미만이거나 모바일 보기일 때는 메뉴 버튼으로 열 수 있습니다.</p>
+          </>
+        )}
+        {section === 'body' && (
+          <label className="field">인사말 문구
+            <input value={settings.greeting} maxLength={50} placeholder="안녕하세요,"
+              onChange={(event) => update({ greeting: event.target.value })} />
+          </label>
+        )}
+      </div>
+      {(section === 'page' || section === 'body') && (
+        <>
+          <div className="property-group">
+            <h3>표시 옵션</h3>
+            <Toggle label="인사말" checked={settings.showGreeting} onChange={(showGreeting) => update({ showGreeting })} />
+            <Toggle label="빈 화면 안내" checked={settings.showEmpty} onChange={(showEmpty) => update({ showEmpty })} />
+          </div>
+          <div className="property-group">
+            <h3>스타일</h3>
+            <div className="value-row">배경색<span className="swatch"><i style={{ background: color }} />{color}</span></div>
+          </div>
+        </>
+      )}
+    </aside>
+  )
+}
+
+export function Requirements() {
+  const [items, setItems] = useState<string[]>([])
+  const [draft, setDraft] = useState('')
+  const [expanded, setExpanded] = useState(true)
+  const text = draft.trim()
+
+  return (
+    <section className="requirements" aria-label="요구사항">
+      <button className="requirements-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <ListChecks />요구사항<span className="count">{items.length}</span>
+        {expanded ? <ChevronDown /> : <ChevronUp />}
+      </button>
+      {expanded && (
+        <>
+          {items.length > 0 && (
+            <ul>
+              {items.map((item, index) => (
+                <li key={index}>
+                  <span>{item}</span>
+                  <button title="요구사항 삭제" onClick={() => setItems(items.filter((_, i) => i !== index))}><Trash2 /></button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form onSubmit={(event) => {
+            event.preventDefault()
+            if (!text) return
+            setItems([...items, text])
+            setDraft('')
+          }}>
+            <input aria-label="새 요구사항" placeholder="필요한 기능이나 화면을 입력하세요" value={draft}
+              maxLength={500} onChange={(event) => setDraft(event.target.value)} />
+            <button className="primary" disabled={!text}><Plus />추가</button>
+          </form>
+          <p><CircleHelp />새로고침하면 편집 내용이 사라집니다. 저장과 AI 자동 생성은 준비 중입니다.</p>
+        </>
+      )}
+    </section>
+  )
+}
