@@ -25,12 +25,16 @@ _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="generator")
 _lock = Lock()
 
 
-def run_command(folder: Path, *args: str, url: str | None = None) -> None:
-    # Neither the parent project's DB credentials nor Git overrides belong to a new project.
-    env = {
+def child_environment() -> dict[str, str]:
+    # Keep Builder credentials and overrides out of installers and the folder picker.
+    return {
         key: value for key, value in os.environ.items()
-        if not key.upper().startswith(("PG", "GIT_", "DATABASE_URL", "PYTHONPATH", "PYTHONHOME"))
+        if not key.upper().startswith(("PG", "GIT_", "DATABASE_URL", "PYTHONPATH", "PYTHONHOME", "OPENAI_", "SECRET_KEY"))
     }
+
+
+def run_command(folder: Path, *args: str, url: str | None = None) -> None:
+    env = child_environment()
     if url is not None:
         env["DATABASE_URL"] = url
     subprocess.run(
@@ -48,9 +52,10 @@ def safe_tail(output: bytes | str | None, password: str) -> str:
     text = re.sub(r"(?i)postgres(?:ql)?(?:\+\w+)?://\S+", "[DB 주소 숨김]", text)
     text = re.sub(r"(?i)(https?://)[^\s/]*@", r"\1***@", text)
     text = re.sub(
-        r"(?i)(?:database_url|\w*password|비밀번호|api[_-]?key|token)\s*[:=].*",
+        r"(?i)(?:database_url|\w*password|비밀번호|api[_-]?key|secret_key|token)\s*[:=].*",
         "[자격 증명 숨김]", text,
     )
+    text = re.sub(r"\$2[aby]\$\d\d\$[./A-Za-z0-9]+", "[해시 숨김]", text)
     if password:
         encoded = {quote(password, safe=""), quote_plus(password, safe="")}
         for value in sorted(encoded, key=len, reverse=True):
@@ -261,11 +266,12 @@ def retry(job_id: str, request: ProjectRequest) -> dict:
             ws = job.workspace
             try:
                 ws.check()
+                local_env = ws.root / "backend/.env"
+                if local_env in ws.files:
+                    # Check the original credential without regenerating or retaining its signing key.
+                    ws.check_file(local_env, expected_prefix=f"DATABASE_URL={database_url(req)}\n".encode())
             except OSError:
                 raise GenerationError("생성한 파일 또는 폴더를 확인할 수 없습니다.") from None
-            if ws.root / "backend/.env" in ws.files:
-                # Refuse a changed credential instead of rewriting the original local file.
-                ws.write("backend/.env", environment_files(req, frontend=False, example=False)["backend/.env"])
         job.status = "pending"
         job.message = "실패한 단계부터 재시도합니다."
         step = job.steps[job.index]

@@ -1,0 +1,47 @@
+<svg viewBox="0 0 600 600" xmlns="http://www.w3.org/2000/svg" fill="none">
+  <defs>
+    <radialGradient id="glow" cx=".32" cy=".25" r=".78">
+      <stop stop-color="#31a8fe" stop-opacity=".22"/>
+      <stop offset=".78" stop-color="#071b43" stop-opacity=".25"/>
+      <stop offset="1" stop-color="#26c5ff" stop-opacity=".18"/>
+    </radialGradient>
+    <linearGradient id="line" x2=".9" y2="1">
+      <stop stop-color="#81f9ff"/>
+      <stop offset=".6" stop-color="#328cff"/>
+      <stop offset="1" stop-color="#73eafa"/>
+    </linearGradient>
+    <g id="net">
+      <ellipse rx="41" ry="185"/>
+      <ellipse rx="80" ry="185"/>
+      <ellipse rx="115" ry="185"/>
+      <ellipse rx="145" ry="185"/>
+      <ellipse rx="167" ry="185"/>
+      <ellipse rx="180" ry="185"/>
+      <path d="M0 -185V185"/>
+    </g>
+    <g id="tick"><path d="M0 -254v9M0 254v-9M-254 0h9M254 0h-9"/></g>
+    <g id="node" fill="#5cffe5"><circle r="5"/><circle r="13" opacity=".13"/></g>
+  </defs>
+  <g transform="translate(300 300)">
+    <g stroke="#5cbcff" opacity=".5">
+      <circle r="250" stroke-dasharray="1 7"/>
+      <circle r="221" stroke-dasharray="50 12 150 380"/>
+      <use href="#tick"/><use href="#tick" transform="rotate(30)"/><use href="#tick" transform="rotate(60)"/>
+    </g>
+    <g transform="rotate(22)">
+      <circle r="185" fill="url(#glow)" stroke="url(#line)" stroke-width="1.5"/>
+      <g stroke="#51baff" stroke-opacity=".45">
+        <use href="#net"/>
+        <path d="M-185 0h370M-180 -42h360M-180 42h360M-166 -81h332M-166 81h332M-145 -115h290M-145 115h290M-116 -144h232M-116 144h232M-81 -166h162M-81 166h162M-43 -180h86M-43 180h86"/>
+      </g>
+    </g>
+    <g transform="rotate(-27)">
+      <path d="M-168 -76C-340 -49 -335 87 0 87S340 -49 168 -76" stroke="url(#line)" stroke-width="2"/>
+      <use href="#node" x="-211" y="53"/>
+      <use href="#node" x="81" y="84"/>
+      <circle cx="230" cy="-56" r="4" fill="#96deff"/>
+    </g>
+    <path d="M-193 -159a250 250 0 0 1 123 -81M250 0a250 250 0 0 1 -48 147" stroke="#67eaff" stroke-width="2"/>
+    <use href="#node" x="-70" y="-240"/>
+  </g>
+</svg>

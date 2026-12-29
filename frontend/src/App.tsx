@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowLeft, ChevronRight, CloudOff, Eye, Files, FolderPlus, Monitor, Settings2,
-  ShieldCheck, Smartphone, UserRound,
+  ShieldCheck, Smartphone, Sparkles, UserRound,
 } from 'lucide-react'
-import { initialSettings, roles, type Role, type Section } from './editor'
-import { Pages, Properties, Requirements } from './Panels'
+import {
+  applyTurn, manualEdit, newSession, roles, undoTurn, type Role, type Section, type Session, type Update,
+} from './editor'
+import { addReport, readModel, readTokens, requestChat, saveTokens } from './ai'
+import AiSettingsDialog from './AiSettingsDialog'
+import AiChat from './AiDialog'
+import { Pages, Properties } from './Panels'
 import HomePreview from './HomePreview'
 import ProjectDialog from './ProjectDialog'
 import type { Generation } from './projects'
@@ -15,9 +20,18 @@ type Drawer = 'pages' | 'properties' | 'menu'
 
 function App() {
   const [role, setRole] = useState<Role>('user')
-  const [settings, setSettings] = useState(initialSettings)
+  const [sessions, setSessions] = useState(() => ({ user: newSession(), admin: newSession() }))
+  const session = sessions[role]
+  const settings = session.screen
+  const [tab, setTab] = useState<'chat' | 'properties'>('chat')
+  const [width, setWidth] = useState<number>()
+  const [busy, setBusy] = useState(false)
+  const pending = useRef<AbortController | null>(null)
   const [section, setSection] = useState<Section>('page')
   const [preview, setPreview] = useState(false)
+  const [editingModel, setEditingModel] = useState(false)
+  const [model, setModel] = useState(readModel)
+  const [tokens, setTokens] = useState(readTokens)
   const [creating, setCreating] = useState(false)
   const [lastGeneration, setLastGeneration] = useState<Generation | null>(null)
   const [phone, setPhone] = useState(false)
@@ -28,6 +42,30 @@ function App() {
   const panel = activeDrawer === 'menu' ? null : activeDrawer
   const closeDrawer = () => setActiveDrawer(null)
   const { triggerRef, drawerProps } = useDrawerFocus(activeDrawer, closeDrawer)
+
+  useEffect(() => saveTokens(tokens), [tokens])
+  useEffect(() => () => pending.current?.abort(), [])
+
+  const checkLimitModel = useCallback((current: string | null) => {
+    setTokens(prev => prev.limit && current !== prev.model ? { ...prev, limit: null } : prev)
+  }, [])
+
+  useEffect(() => {
+    const limit = tokens.limit
+    if (!limit) return
+    const expire = () => setTokens(prev => prev.limit === limit ? { ...prev, limit: null } : prev)
+    const onResume = () => {
+      if (Date.now() >= limit.reset_at_ms) expire()
+    }
+    const timer = setTimeout(expire, Math.max(0, limit.reset_at_ms - Date.now()))
+    document.addEventListener('visibilitychange', onResume)
+    window.addEventListener('pageshow', onResume)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onResume)
+      window.removeEventListener('pageshow', onResume)
+    }
+  }, [tokens.limit])
 
   function openDrawer(name: Drawer, button: HTMLButtonElement) {
     triggerRef.current = button
@@ -59,14 +97,73 @@ function App() {
 
   function selectSection(next: Section) {
     setSection(next)
+    setTab('properties')
     if (narrow) setActiveDrawer('properties')
+  }
+
+  function change(transform: (current: Session) => Session) {
+    setSessions(all => ({ ...all, [role]: transform(all[role]) }))
+  }
+
+  function cancel(message = '대기 중인 응답을 취소했습니다. 이미 보낸 요청은 처리될 수 있습니다.') {
+    if (!pending.current) return
+    pending.current.abort()
+    setTokens(prev => addReport(prev, { latest: null, model: null, limit: null }))
+    pending.current = null
+    setBusy(false)
+    change(current => ({ ...current, error: message }))
+  }
+
+  function switchRole(next: Role) {
+    if (next === role) return
+    cancel('역할이 바뀌어 응답을 적용하지 않았습니다. 요청을 다시 보낼 수 있습니다.')
+    setRole(next)
+  }
+
+  function navigate(id: string) {
+    if (id === settings.activePageId || !settings.pages.some(page => page.id === id)) return
+    cancel('페이지가 바뀌어 응답을 적용하지 않았습니다. 대상을 확인하고 다시 보내세요.')
+    change(current => ({ ...current, screen: { ...current.screen, activePageId: id } }))
+    setSection('page')
+  }
+
+  const update: Update = changes => {
+    cancel('화면을 직접 수정해 응답을 적용하지 않았습니다. 요청을 다시 보낼 수 있습니다.')
+    change(current => manualEdit(current, changes))
+  }
+
+  async function send() {
+    const request = session.draft
+    if (!request.trim() || pending.current || model === '') return
+    const controller = new AbortController()
+    pending.current = controller
+    setBusy(true)
+    change(current => ({ ...current, error: '' }))
+    try {
+      const { screen, summary } = await requestChat(role, settings, request, session.turns.at(-1) ?? null,
+        model, controller.signal, report => setTokens(prev => addReport(prev, report)))
+      if (controller.signal.aborted) return
+      change(current => applyTurn(current, screen, { request, summary }))
+      setSection('page')
+    } catch (error) {
+      if (!controller.signal.aborted) change(current => ({ ...current, error: (error as Error).message }))
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null
+        setBusy(false)
+      }
+    }
+  }
+
+  function resizePanel(value: number) {
+    setWidth(Math.min(680, window.innerWidth - 660, Math.max(312, value)))
   }
 
   const drawer = narrow || (phone && !preview)
   const roleButtons = (
     <div className="segmented roles" role="group" aria-label="미리보기 역할">
       {(['user', 'admin'] as const).map((item) => (
-        <button key={item} aria-pressed={role === item} onClick={() => { dismissDrawer(); setRole(item) }}>
+        <button key={item} aria-pressed={role === item} onClick={() => { dismissDrawer(); switchRole(item) }}>
           {item === 'user' ? <UserRound /> : <ShieldCheck />}
           {roles[item].label}
         </button>
@@ -77,7 +174,7 @@ function App() {
   return (
     <div className={preview ? 'app expanded' : 'app'}>
       <header className="app-header">
-        <h1><img src="/mark.svg" alt="" />Project Builder</h1>
+        <h1 aria-label="Project Builder"><img src="/mark.svg" alt="" /><span>Project Builder</span></h1>
         <ChevronRight className="breadcrumb" />
         <span className="project-title">새 프로젝트</span>
         {preview ? roleButtons : (
@@ -86,7 +183,13 @@ function App() {
           </span>
         )}
         {!preview && (
-          <button className="create-project" aria-haspopup="dialog"
+          <button className="ai-settings" disabled={busy} aria-haspopup="dialog"
+            onClick={() => { dismissDrawer(); setEditingModel(true) }}>
+            <Sparkles />AI 설정
+          </button>
+        )}
+        {!preview && (
+          <button className="create-project" disabled={busy} aria-haspopup="dialog"
             onClick={() => { dismissDrawer(); setCreating(true) }}>
             <FolderPlus />프로젝트 생성
           </button>
@@ -95,17 +198,22 @@ function App() {
           {preview ? <><ArrowLeft /> 편집기로</> : <><Eye /><span>미리보기</span></>}
         </button>
       </header>
+      {editingModel && (
+        <AiSettingsDialog model={model} onClose={() => setEditingModel(false)} onCheck={checkLimitModel}
+          onSave={next => { checkLimitModel(null); setModel(next); setEditingModel(false) }} />
+      )}
       {creating && (
-        <ProjectDialog screen={settings} resume={lastGeneration} onClose={generation => {
+        <ProjectDialog screens={{ user: sessions.user.screen, admin: sessions.admin.screen }} resume={lastGeneration} onClose={generation => {
           setLastGeneration(generation)
           setCreating(false)
         }} />
       )}
 
-      <div className="workspace" data-panel={panel} data-narrow={narrow}>
+      <div className="workspace" data-panel={panel} data-narrow={narrow}
+        style={width ? { '--side-width': width + 'px' } as CSSProperties : undefined}>
         {panel && <button className="panel-shade" tabIndex={-1} aria-label="패널 닫기" onClick={closeDrawer} />}
         <Pages
-          title={settings.title.trim() || '홈'} selected={section}
+          screen={settings} onNavigate={navigate} selected={section} tokens={tokens}
           drawerProps={panel === 'pages' ? drawerProps : undefined}
           onSelect={selectSection} onClose={closeDrawer}
         />
@@ -124,27 +232,50 @@ function App() {
                 </button>
               </div>
               {roleButtons}
-              <button ref={propertiesButton} className="mobile-control" aria-label="속성 열기" onClick={(event) => openDrawer('properties', event.currentTarget)}>
-                <Settings2 />
+              <button ref={propertiesButton} className="mobile-control" aria-label="AI 대화와 속성 열기" onClick={(event) => openDrawer('properties', event.currentTarget)}>
+                <Sparkles />
               </button>
             </div>
           )}
           <div className={phone && !preview ? 'stage phone' : 'stage'}>
             <HomePreview
-              role={role} settings={settings} drawer={drawer}
+              role={role} settings={settings} drawer={drawer} onNavigate={navigate}
               drawerProps={activeDrawer === 'menu' ? drawerProps : undefined}
               onOpenMenu={(button) => openDrawer('menu', button)} onCloseMenu={closeDrawer}
-              onCollapse={() => setSettings({ ...settings, collapsed: !settings.collapsed })}
+              onCollapse={() => update({ collapsed: !settings.collapsed })}
             />
           </div>
-          <Requirements />
         </main>
-        <Properties
-          role={role} section={section} settings={settings}
-          update={(changes) => setSettings({ ...settings, ...changes })}
-          drawerProps={panel === 'properties' ? drawerProps : undefined}
-          onClose={closeDrawer}
-        />
+        <aside className="properties panel" aria-label="AI 대화와 속성"
+          {...(panel === 'properties' ? drawerProps : {})}>
+          <div className="side-tabs" role="group" aria-label="편집 도구">
+            <button className="mobile-control" aria-label="편집 도구 닫기" onClick={closeDrawer}>
+              <ArrowLeft />
+            </button>
+            <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}><Sparkles />AI 대화</button>
+            <button aria-pressed={tab === 'properties'} onClick={() => setTab('properties')}><Settings2 />속성</button>
+          </div>
+          {tab === 'chat' ? (
+            <AiChat role={role} session={session} model={model} busy={busy} visible={!preview && (!narrow || !!panel)}
+              onRole={switchRole} onPage={navigate} onDraft={draft => change(current => ({ ...current, draft, error: '' }))}
+              onSend={send} onCancel={() => cancel()} onUndo={() => { change(undoTurn); setSection('page') }} />
+          ) : (
+            <Properties key={role + ':' + settings.activePageId} role={role} section={section}
+              settings={settings} update={update} />
+          )}
+          <div role="separator" tabIndex={0} aria-label="오른쪽 패널 너비" aria-orientation="vertical"
+            className="resize-handle" aria-valuemin={312} aria-valuemax={680} aria-valuenow={width ?? 360}
+            onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId) }}
+            onPointerMove={event => {
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) resizePanel(window.innerWidth - event.clientX)
+            }}
+            onDoubleClick={() => setWidth(undefined)}
+            onKeyDown={event => {
+              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+              event.preventDefault()
+              resizePanel(event.currentTarget.parentElement!.offsetWidth + (event.key === 'ArrowLeft' ? 24 : -24))
+            }} />
+        </aside>
       </div>
     </div>
   )

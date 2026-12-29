@@ -1,13 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
-import { Box, House, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
+import { Box, FileText, House, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
+import AdminAccess from './AdminAccess'
+import PageContent, { type Page } from './PageContent'
 import project from './generated.json'
 
-const { screen, include_admin, include_user, project_name } = project
-const page = screen.title.trim() || '홈'
+const { include_admin, include_user, project_name } = project
+type Screen = typeof project.screen & { activePageId: string, pages: Page[] }
+const { screens } = project as { screen: typeof project.screen, screens?: Partial<Record<'user' | 'admin', Screen>> }
+function pageName(page: Page) {
+  return page.title.trim() || (page.id === 'home' ? '홈' : '제목 없음')
+}
 const mobile = window.matchMedia('(width < 1024px)')
 
-function Home({ admin }: { admin: boolean }) {
+function Home({ logout }: { logout?: () => void }) {
+  const admin = !!logout
   const label = admin ? '관리자' : '사용자'
+  const screen = screens?.[admin ? 'admin' : 'user'] ?? {
+    ...project.screen, activePageId: 'home',
+    pages: [{ id: 'home', title: project.screen.title, menuLabel: project.screen.title, blocks: [] }],
+  }
+  const [selected, setSelected] = useState(screen.activePageId)
+  const page = screen.pages.find(item => item.id === selected) ?? screen.pages[0]
+  const greet = page.id === 'home' && screen.showGreeting
   const [collapsed, setCollapsed] = useState(screen.collapsed)
   const [narrow, setNarrow] = useState(mobile.matches)
   const drawer = useRef<HTMLDialogElement>(null)
@@ -28,9 +42,15 @@ function Home({ admin }: { admin: boolean }) {
         <Box /><strong title={project_name}>{project_name}</strong>
         {narrow && <button aria-label="메뉴 닫기" onClick={() => drawer.current?.close()}><X /></button>}
       </div>
-      <button className="home-link" aria-current="page" title={page} onClick={() => drawer.current?.close()}>
-        <House /><span>{page}</span>
-      </button>
+      {screen.pages.map(item => {
+        const name = item.menuLabel.trim() || pageName(item)
+        return (
+          <button key={item.id} className="home-link" aria-current={page === item ? 'page' : undefined}
+            title={name} aria-label={name} onClick={() => { setSelected(item.id); drawer.current?.close() }}>
+            {item.id === 'home' ? <House /> : <FileText />}<span>{name}</span>
+          </button>
+        )
+      })}
     </nav>
   )
 
@@ -52,12 +72,15 @@ function Home({ admin }: { admin: boolean }) {
           >
             {narrow ? <Menu /> : collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
           </button>
-          <strong>{page}</strong>
+          <strong>{pageName(page)}</strong>
           {screen.showProfile && <span className="profile"><b>{admin ? 'A' : 'U'}</b>{label}</span>}
+          {logout && <button className="logout" onClick={logout}><LogOut />로그아웃</button>}
         </header>
-        <main aria-label={label + ' 홈'} tabIndex={screen.showGreeting || screen.showEmpty ? 0 : undefined}>
-          {screen.showGreeting && <h1>{screen.greeting} <span>{label}님!</span></h1>}
-          {screen.showEmpty && (
+        <main key={page.id} aria-label={label + ' ' + pageName(page)}
+          tabIndex={greet || screen.showEmpty || page.blocks.length ? 0 : undefined}>
+          {greet && <h1>{screen.greeting} <span>{label}님!</span></h1>}
+          <PageContent page={page} pages={screen.pages} onNavigate={setSelected} />
+          {screen.showEmpty && !page.blocks.length && (
             <div className="empty">
               <img src="/empty.svg" alt="" />
               <h2>아직 콘텐츠가 없어요</h2>
@@ -72,12 +95,14 @@ function Home({ admin }: { admin: boolean }) {
 
 export default function App() {
   const path = location.pathname
-  if (path === '/' && include_user) return <Home admin={false} />
-  if (include_admin && (path === '/admin' || path === '/admin/')) return <Home admin />
+  if (path === '/' && include_user) return <Home />
+  if (include_admin && /^\/(login|admin)\/?$/.test(path)) {
+    return <AdminAccess home={Home} />
+  }
   return (
     <main>
       <h1>페이지를 찾을 수 없습니다</h1>
-      <a href={include_user ? '/' : '/admin'}>홈으로 돌아가기</a>
+      <a href={include_user ? '/' : '/login'}>홈으로 돌아가기</a>
     </main>
   )
 }

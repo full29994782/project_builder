@@ -40,7 +40,7 @@ button {
   font: inherit;
   cursor: pointer;
 }
-button:hover, .home-link, .profile b { background: var(--selection); color: var(--highlight); }
+button:hover, .home-link[aria-current], .profile b { background: var(--selection); color: var(--highlight); }
 :focus-visible { outline: 2px solid var(--highlight); outline-offset: -2px; }
 svg { flex-shrink: 0; width: 19px; height: 19px; stroke-width: 1.85; }
 dialog {
@@ -76,6 +76,9 @@ strong, .home-link span { text-overflow: ellipsis; white-space: nowrap; overflow
   justify-content: flex-start;
   font-weight: 650;
   gap: 10px;
+}
+.home-link + .home-link { margin-top: 4px; }
+.home-link[aria-current] {
   box-shadow: inset -3px 0 var(--highlight);
 }
 [data-collapsed="true"] .sidebar { width: 72px; }
@@ -100,6 +103,14 @@ header strong { font-size: 15px; font-weight: 630; }
   font-weight: 570;
 }
 .profile b { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; }
+.logout { margin-left: auto; width: auto; padding: 0 9px; gap: 6px; font-size: 13px; color: white; }
+.profile + .logout { margin-left: 0; }
+[data-role="admin"] .home-link[aria-current] { background: #ffffff26; color: white; box-shadow: inset -3px 0 #9ab0e5; }
+@media (width < 480px) {
+  [data-role="admin"] header { gap: 6px; padding-inline: 8px; }
+  .logout { padding: 0 6px; }
+  .logout svg { display: none; }
+}
 main {
   flex: 1;
   overflow: auto;

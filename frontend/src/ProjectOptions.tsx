@@ -1,5 +1,5 @@
 import { Database, FolderOpen, Layers, Settings2 } from 'lucide-react'
-import { destination, type Options } from './projects'
+import { adminSetup, destination, type Options } from './projects'
 
 type Fields = { options: Options, update: (patch: Partial<Options>) => void }
 
@@ -68,7 +68,8 @@ export function Configuration({ options: o, update, verify, tested, checked }: F
             <label className="choice"><input type="checkbox" checked={o.include_user}
               onChange={e => update({ include_user: e.target.checked })} />사용자 /</label>
             <label className="choice"><input type="checkbox" checked={o.include_admin}
-              onChange={e => update({ include_admin: e.target.checked })} />관리자 /admin</label>
+              onChange={e => update({ include_admin: e.target.checked })} />관리자 /admin · 로그인 /login</label>
+            {o.include_admin && <p className="hint">{adminSetup(o)}</p>}
           </div>
         )}
         {o.include_frontend && <Port label="프론트엔드 포트" value={o.frontend_port} onChange={frontend_port => update({ frontend_port })} />}

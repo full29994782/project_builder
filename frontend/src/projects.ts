@@ -1,4 +1,4 @@
-import type { Settings } from './editor'
+import { initialSettings, newSession, type Screens, type Settings } from './editor.ts'
 
 export const defaults = {
   project_name: '', description: '', parent_dir: '', folder_name: '',
@@ -9,7 +9,32 @@ export const defaults = {
 }
 
 export type Options = typeof defaults
-export type Project = Options & { screen: Settings }
+
+export function adminSetup(o: Options) {
+  if (!o.include_frontend || !o.include_admin) return ''
+  if (!o.include_backend) {
+    return '프론트엔드만으로는 로그인할 수 없습니다. 계정과 DB가 준비된 인증 API를 VITE_API_PROXY_TARGET에 지정하고 Vite를 다시 시작하세요.'
+  }
+  if (!o.create_db || !o.run_migrations) {
+    const target = o.create_db ? '생성한 DB' : '새 PostgreSQL DB'
+    return `로그인하려면 백엔드의 DATABASE_URL을 ${target}에 맞추고 SECRET_KEY를 준비하세요. backend에서 .\\.venv\\Scripts\\python.exe -m alembic upgrade head를 실행하세요.`
+  }
+  if (!o.create_env) return '로그인하려면 FastAPI 실행 전에 백엔드의 DATABASE_URL과 프로젝트 전용 SECRET_KEY를 설정하세요.'
+  return '첫 로그인 때 초기 비밀번호를 변경하고 다시 로그인해야 관리자 홈을 열 수 있습니다.'
+}
+
+export type Project = Options & { screen: Settings, screens?: Screens }
+
+export function projectScreens(options: Options, screens: Screens) {
+  if (!options.include_frontend) return { screen: initialSettings }
+  // The API expects both keys. Never put the excluded role's content in either field.
+  const selected = {
+    user: options.include_user ? screens.user : newSession().screen,
+    admin: options.include_admin ? screens.admin : newSession().screen,
+  }
+  const { title, greeting, showGreeting, showEmpty, showProfile, collapsed } = options.include_user ? selected.user : selected.admin
+  return { screen: { title, greeting, showGreeting, showEmpty, showProfile, collapsed }, screens: selected }
+}
 export type Check = {
   ok: boolean
   message: string

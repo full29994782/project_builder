@@ -1,10 +1,66 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  ChevronDown, ChevronRight, ChevronUp, CircleHelp, FileText, Layers, ListChecks,
-  LockKeyhole, Plus, RotateCw, Settings2, Trash2, X,
+  ChevronDown, ChevronRight, ChevronUp, FileText, Layers,
+  LockKeyhole, RotateCw, Sparkles, X,
 } from 'lucide-react'
-import { roles, screenLimits, sections, type Role, type Section, type Settings, type Update } from './editor'
+import { currentPage, pageName, roles, screenLimits, sections, type Role, type Section, type Screen, type Update } from './editor'
 import type { DrawerProps } from './useDrawerFocus'
+import type { TokenSummary } from './ai'
+
+const numbers = new Intl.NumberFormat('ko-KR')
+const resetTime = new Intl.DateTimeFormat('ko-KR', {
+  hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit',
+})
+
+function TokenUsage({ tokens: { latest, total, model, limit } }: { tokens: TokenSummary }) {
+  const [expanded, setExpanded] = useState(false)
+  const panel = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (expanded) panel.current?.scrollIntoView({ block: 'nearest' })
+  }, [expanded])
+
+  function counts(label: string, usage: TokenSummary['latest']) {
+    return (
+      <div>
+        <dt>{label}</dt>
+        <dd>
+          <strong>{usage ? numbers.format(usage.total_tokens) : '—'}</strong>
+          {expanded && usage && <>
+            <span>입력 {numbers.format(usage.input_tokens)}</span>
+            <span>출력 {numbers.format(usage.output_tokens)}</span>
+          </>}
+        </dd>
+      </div>
+    )
+  }
+
+  return (
+    <section className="token-usage" ref={panel} aria-label="AI 토큰 사용량">
+      <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <Sparkles />AI 토큰 사용량{expanded ? <ChevronDown /> : <ChevronUp />}
+      </button>
+      <dl className="token-counts" aria-live="polite" aria-atomic="true">
+        {counts('최근 요청', latest)}
+        {counts('이 탭 누적', total)}
+      </dl>
+      {expanded && (
+        <>
+          <p className="token-model">최근 모델 <strong>{model ?? '확인 불가'}</strong></p>
+          <p>적용 여부와 관계없이 모든 모델의 확인된 사용량을 합산합니다.</p>
+          {!limit && <p className="token-limit">호출 한도 잔여 · 확인 불가</p>}
+        </>
+      )}
+      {limit && (
+        <div className="token-limit">
+          <span>호출 한도 잔여 (토큰)</span>
+          <strong>{numbers.format(limit.remaining_tokens)} / {numbers.format(limit.limit_tokens)}</strong>
+          <span>{resetTime.format(limit.reset_at_ms)} 초기화 예정</span>
+          <p>마지막 응답 · 계정 잔액과 별개</p>
+        </div>
+      )}
+    </section>
+  )
+}
 
 function ApiStatus() {
   const [status, setStatus] = useState<'확인 중' | '연결됨' | '연결 안 됨'>('확인 중')
@@ -45,25 +101,34 @@ function ApiStatus() {
 
 type PagesProps = {
   drawerProps?: DrawerProps
-  title: string
+  tokens: TokenSummary
+  screen: Screen
+  onNavigate: (id: string) => void
   selected: Section
   onSelect: (section: Section) => void
   onClose: () => void
 }
 
-export function Pages({ drawerProps, title, selected, onSelect, onClose }: PagesProps) {
+export function Pages({ drawerProps, screen, selected, tokens, onNavigate, onSelect, onClose }: PagesProps) {
   const [expanded, setExpanded] = useState(true)
 
   return (
     <aside className="pages panel" aria-label="페이지와 레이어" {...drawerProps}>
-      <h2><FileText />페이지<span className="count">1</span>
+      <h2><FileText />페이지<span className="count">{screen.pages.length}</span>
         <button className="mobile-control" aria-label="페이지 닫기" onClick={onClose}><X /></button>
       </h2>
       <div className="page-list">
-        <button className="current-page" aria-current="page" onClick={() => onSelect('page')}>
-          <sections.page.icon /><span>{title}</span>
-        </button>
-        <button className="add-page" disabled><Plus />페이지 추가<small>준비 중</small></button>
+        {screen.pages.map(page => {
+          const active = page.id === screen.activePageId
+          const Icon = page.id === 'home' ? sections.page.icon : FileText
+          return (
+            <button key={page.id} className={active ? 'current-page' : undefined}
+              aria-current={active ? 'page' : undefined} title={pageName(page)}
+              onClick={() => { onNavigate(page.id); onSelect('page') }}>
+              <Icon /><span>{pageName(page)}</span>
+            </button>
+          )
+        })}
       </div>
       <div className="layers">
         <button className="layers-toggle" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
@@ -82,18 +147,17 @@ export function Pages({ drawerProps, title, selected, onSelect, onClose }: Pages
           </div>
         )}
       </div>
+      <TokenUsage tokens={tokens} />
       <ApiStatus />
     </aside>
   )
 }
 
 type PropertiesProps = {
-  drawerProps?: DrawerProps
   role: Role
   section: Section
-  settings: Settings
+  settings: Screen
   update: Update
-  onClose: () => void
 }
 
 function Toggle({ label, checked, onChange }: {
@@ -110,7 +174,8 @@ function Toggle({ label, checked, onChange }: {
   )
 }
 
-function ScreenField({ name, value, update }: {
+function ScreenField({ name, value, update, home = true }: {
+  home?: boolean
   name: keyof typeof screenLimits
   value: string
   update: Update
@@ -121,11 +186,11 @@ function ScreenField({ name, value, update }: {
   return (
     <div className="field">
       <label>{title ? '페이지 이름' : '인사말 문구'}
-        <input value={value} placeholder={title ? '홈' : '안녕하세요,'}
+        <input value={value} placeholder={title ? home ? '홈' : '제목 없음' : '안녕하세요,'}
           aria-describedby={rejected ? 'length-warning' : undefined}
           onChange={event => {
             const text = event.target.value
-            const tooLong = [...text].length > max
+            const tooLong = home && [...text].length > max
             setRejected(tooLong)
             if (!tooLong) update({ [name]: text })
           }} />
@@ -135,22 +200,25 @@ function ScreenField({ name, value, update }: {
   )
 }
 
-export function Properties({ drawerProps, role, section, settings, update, onClose }: PropertiesProps) {
+export function Properties({ role, section, settings, update }: PropertiesProps) {
+  const page = currentPage(settings)
+  const home = page.id === 'home'
   const { color } = roles[role]
   const { icon: Icon, label } = sections[section]
 
   return (
-    <aside className="properties panel" aria-label="속성" {...drawerProps}>
-      <h2><Settings2 />속성
-        <button className="mobile-control" aria-label="속성 닫기" onClick={onClose}><X /></button>
-      </h2>
+    <div className="property-content">
       <div className="property-group">
         <h3><Icon />{label} 설정</h3>
         {section === 'page' && (
           <>
-            <ScreenField name="title" value={settings.title} update={update} />
-            <label className="field">경로
-              <span className="locked-field"><input value="/" readOnly /><LockKeyhole /></span>
+            <ScreenField name="title" home={home} value={page.title} update={update} />
+            <label className="field">메뉴 이름
+              <input value={page.menuLabel} placeholder={pageName(page)}
+                onChange={event => update({ menuLabel: event.target.value })} />
+            </label>
+            <label className="field">역할 경로
+              <span className="locked-field"><input value={role === 'user' ? '/' : '/admin'} readOnly /><LockKeyhole /></span>
             </label>
           </>
         )}
@@ -168,15 +236,16 @@ export function Properties({ drawerProps, role, section, settings, update, onClo
             <p>1024px 미만이거나 모바일 보기일 때는 메뉴 버튼으로 열 수 있습니다.</p>
           </>
         )}
-        {section === 'body' && (
+        {section === 'body' && home && (
           <ScreenField name="greeting" value={settings.greeting} update={update} />
         )}
+        {section === 'body' && <p>현재 페이지의 본문 블록 {page.blocks.length}개를 AI 대화에서 추가·수정·삭제할 수 있습니다.</p>}
       </div>
       {(section === 'page' || section === 'body') && (
         <>
           <div className="property-group">
-            <h3>표시 옵션</h3>
-            <Toggle label="인사말" checked={settings.showGreeting} onChange={(showGreeting) => update({ showGreeting })} />
+            <h3>{roles[role].label} 화면 표시 옵션</h3>
+            <Toggle label="홈 인사말" checked={settings.showGreeting} onChange={(showGreeting) => update({ showGreeting })} />
             <Toggle label="빈 화면 안내" checked={settings.showEmpty} onChange={(showEmpty) => update({ showEmpty })} />
           </div>
           <div className="property-group">
@@ -185,69 +254,6 @@ export function Properties({ drawerProps, role, section, settings, update, onClo
           </div>
         </>
       )}
-    </aside>
-  )
-}
-
-export function Requirements() {
-  const [items, setItems] = useState<{ id: number, text: string }[]>([])
-  const [draft, setDraft] = useState('')
-  const [expanded, setExpanded] = useState(true)
-  const nextId = useRef(0)
-  const listRef = useRef<HTMLUListElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const removedIndex = useRef<number | null>(null)
-  const text = draft.trim()
-
-  useLayoutEffect(() => {
-    const list = listRef.current
-    const index = removedIndex.current
-    if (index !== null) {
-      removedIndex.current = null
-      const next = list?.children[Math.min(index, items.length - 1)]?.querySelector('button')
-      const target = next ?? inputRef.current
-      target?.focus()
-    } else if (list?.lastElementChild) {
-      // 목록보다 긴 항목은 첫 줄부터 보이게 한다.
-      list.scrollTop = list.scrollHeight - list.lastElementChild.clientHeight
-      inputRef.current?.focus({ preventScroll: true })
-    }
-  }, [items])
-
-  return (
-    <section className="requirements" aria-label="요구사항">
-      <button className="requirements-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        <ListChecks />요구사항<span className="count">{items.length}</span>
-        {expanded ? <ChevronDown /> : <ChevronUp />}
-      </button>
-      {expanded && (
-        <>
-          {items.length > 0 && (
-            <ul ref={listRef}>
-              {items.map((item, index) => (
-                <li key={item.id}>
-                  <span>{item.text}</span>
-                  <button title="요구사항 삭제" aria-label={`${index + 1}번 요구사항 삭제`} onClick={() => {
-                    removedIndex.current = index
-                    setItems(items.filter(({ id }) => id !== item.id))
-                  }}><Trash2 /></button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <form onSubmit={(event) => {
-            event.preventDefault()
-            if (!text) return
-            setItems([...items, { id: nextId.current++, text }])
-            setDraft('')
-          }}>
-            <input ref={inputRef} aria-label="새 요구사항" placeholder="필요한 기능이나 화면을 입력하세요" value={draft}
-              maxLength={500} onChange={(event) => setDraft(event.target.value)} />
-            <button className="primary" disabled={!text}><Plus />추가</button>
-          </form>
-          <p><CircleHelp />새로고침하면 편집 내용이 사라집니다. 저장과 AI 자동 생성은 준비 중입니다.</p>
-        </>
-      )}
-    </section>
+    </div>
   )
 }

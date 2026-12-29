@@ -1,9 +1,10 @@
+import { Fragment } from 'react'
+import { currentPage, pageName } from './editor'
 import { CircleCheck, CircleX, FolderOpen } from 'lucide-react'
-import { destination, states, type Job, type Project } from './projects'
+import { adminSetup, destination, states, type Job, type Project } from './projects'
 
 export function Review({ project: p }: { project: Project }) {
-  const { title, greeting, showGreeting, showEmpty, showProfile, collapsed } = p.screen
-  const roles = [p.include_user && '사용자 /', p.include_admin && '관리자 /admin'].filter(Boolean)
+  const roles = [p.include_user && '사용자 /', p.include_admin && '로그인 /login · 관리자 /admin'].filter(Boolean)
   const options = [
     p.create_env && '로컬 .env', p.install_dependencies && '의존성 설치', p.init_git && 'Git 초기화',
   ].filter(Boolean)
@@ -17,10 +18,18 @@ export function Review({ project: p }: { project: Project }) {
         {p.include_frontend && (
           <>
             <dt>프론트엔드</dt><dd>{roles.join(' · ')} (포트 {p.frontend_port})</dd>
-            <dt>홈 화면</dt><dd>
-              {title.trim() || '홈'} · 메뉴 {collapsed ? '접힘' : '펼침'}<br />
-              {showGreeting ? '인사말 “' + greeting + '”' : '인사말 숨김'} · 프로필 {showProfile ? '표시' : '숨김'} · 빈 화면 안내 {showEmpty ? '표시' : '숨김'}
-            </dd>
+            {p.include_admin && <><dt>관리자 인증</dt><dd>{adminSetup(p)}</dd></>}
+            {p.screens && Object.entries(p.screens).filter(([role]) => role === 'user' ? p.include_user : p.include_admin).map(([role, screen]) => (
+              <Fragment key={role}>
+                <dt>{role === 'user' ? '사용자' : '관리자'} 화면</dt>
+                <dd>
+                  {screen.pages.length}페이지 · 시작 화면 {pageName(currentPage(screen))}<br />
+                  메뉴 {screen.collapsed ? '접힘' : '펼침'}<br />
+                  {screen.pages.map(page => page.menuLabel.trim() || pageName(page)).join(' · ')}<br />
+                  {screen.showGreeting ? '인사말 “' + screen.greeting + '”' : '인사말 숨김'} · 프로필 {screen.showProfile ? '표시' : '숨김'} · 빈 화면 안내 {screen.showEmpty ? '표시' : '숨김'}
+                </dd>
+              </Fragment>
+            ))}
           </>
         )}
         {p.include_backend && <><dt>백엔드</dt><dd>FastAPI (포트 {p.backend_port})</dd></>}
@@ -30,7 +39,7 @@ export function Review({ project: p }: { project: Project }) {
         <dt>기본 파일</dt><dd>문서 7개 · .env.example</dd>
         <dt>추가 옵션</dt><dd>{options.join(' · ') || '없음'}</dd>
       </dl>
-      <p className="hint">확정하면 새 폴더를 만들고 선택한 작업을 실행합니다. 임시 요구사항은 포함되지 않습니다.</p>
+      <p className="hint">확정하면 새 폴더를 만들고 선택한 작업을 실행합니다. AI 대화 기록과 초안은 포함되지 않습니다.</p>
       {p.create_env && p.db_password && <p className="hint">새 프로젝트의 backend/.env에 비밀번호가 포함됩니다. 이 파일을 공유하지 마세요.</p>}
     </>
   )
@@ -48,6 +57,7 @@ function StartGuide({ project: p }: { project: Project }) {
           <pre>{['cd frontend', !p.install_dependencies && 'pnpm.cmd install --frozen-lockfile', 'pnpm.cmd dev'].filter(Boolean).join('\n')}</pre>
           <div className="db-actions">
             {p.include_user && <a href={url + '/'} target="_blank" rel="noreferrer">사용자 {url}/</a>}
+            {p.include_admin && <a href={url + '/login'} target="_blank" rel="noreferrer">로그인 {url}/login</a>}
             {p.include_admin && <a href={url + '/admin'} target="_blank" rel="noreferrer">관리자 {url}/admin</a>}
           </div>
         </>
@@ -58,6 +68,19 @@ function StartGuide({ project: p }: { project: Project }) {
           !p.install_dependencies && '.\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt',
           '.\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port ' + p.backend_port + ' --reload',
         ].filter(Boolean).join('\n')}</pre>
+      )}
+      {p.include_frontend && p.include_admin && (
+        <>
+          <h3>관리자 첫 로그인</h3>
+          {(!p.include_backend || !p.create_db || !p.run_migrations || !p.create_env)
+            && <p className="hint">{adminSetup(p)}</p>}
+          <p className="hint">
+            {p.include_backend
+              ? '신규 로컬 DB에 마이그레이션을 적용한 뒤 /login에서 아이디 admin과 새 프로젝트 README.md의 초기 비밀번호를 입력하세요.'
+              : '연결한 서버의 관리자 계정으로 /login에서 로그인하세요.'}
+            {' '}비밀번호 변경을 마치고 새 비밀번호로 로그인하면 /admin이 열립니다. 새로고침하면 다시 로그인해야 합니다.
+          </p>
+        </>
       )}
     </>
   )

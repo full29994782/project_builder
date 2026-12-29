@@ -1,6 +1,6 @@
 import { useEffectEvent, useLayoutEffect, useRef } from 'react'
 
-const controlsSelector = 'button:enabled, input:enabled'
+const controlsSelector = 'button:enabled, input:enabled, select:enabled, textarea:enabled'
 
 export function useDrawerFocus(active: string | null, close: () => void) {
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -18,7 +18,7 @@ export function useDrawerFocus(active: string | null, close: () => void) {
       return
     }
     if (event.key !== 'Tab') return
-    const controls = drawer.querySelectorAll<HTMLElement>(controlsSelector)
+    const controls = Array.from(drawer.querySelectorAll<HTMLElement>(controlsSelector)).filter(control => control.getClientRects().length)
     const first = controls[0]
     const last = controls[controls.length - 1]
     if (fromBody || event.target === (event.shiftKey ? first : last)) {
@@ -31,7 +31,7 @@ export function useDrawerFocus(active: string | null, close: () => void) {
   useLayoutEffect(() => {
     if (active) {
       previousDrawer.current = ref.current
-      ref.current?.querySelector('button')?.focus()
+      ref.current?.querySelector<HTMLButtonElement>('.mobile-control, .home-brand button')?.focus()
       document.addEventListener('keydown', onKeyDown)
       return () => document.removeEventListener('keydown', onKeyDown)
     } else {

@@ -67,5 +67,12 @@ def verify(req: ProjectRequest, oid: int, *, migrated: bool) -> None:
             ).fetchone()
             if not all(tables) or conn.execute(
                 "SELECT version_num FROM public.alembic_version"
-            ).fetchall() != [("0001",)]:
+            ).fetchall() != [("0002",)]:
                 raise GenerationError("users 테이블 또는 Alembic 버전 확인에 실패했습니다.")
+            # Return just the format check, never a credential or its hash.
+            admin = conn.execute(
+                "SELECT password ~ %s FROM public.users WHERE username = 'admin' AND role = 'admin' AND is_active",
+                (r"^\$2[aby]\$(0[4-9]|[12][0-9]|3[01])\$[./A-Za-z0-9]{53}$",),
+            ).fetchone()
+            if admin != (True,):
+                raise GenerationError("관리자 계정 또는 bcrypt 비밀번호 형식 확인에 실패했습니다.")

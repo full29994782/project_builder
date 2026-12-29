@@ -4,10 +4,11 @@ Project Builder의 목표는 한 프로젝트에서 사용자 홈과 관리자 �
 
 ## 현재 기능과 계획
 
-- **현재 편집 범위**는 홈 `/` 한 페이지다. 이 화면을 사용자·관리자 시점으로 전환한다. 페이지와 레이어를 선택해 이름·인사말·표시 옵션·메뉴 접힘을 편집하고, 모바일 보기와 전체 폭 미리보기로 확인한다. 두 역할은 설정을 공유한다. 경로는 읽기 전용이고 페이지 추가는 비활성이다.
+- **현재 편집 범위**는 사용자와 관리자 각각의 홈, 메뉴, 페이지와 본문 블록이다. 역할마다 설정·선택 페이지·대화·초안을 분리한다. 페이지와 레이어를 선택해 제목·메뉴 이름·홈 인사말·표시 옵션·사이드바 접힘을 직접 편집하고, 모바일 보기와 전체 폭 미리보기로 확인한다. 역할 경로는 읽기 전용이다.
 - **관리자 화면 수정**이 역할 미리보기 요청이면 `editor.ts`의 `roles.admin`과 `HomePreview.tsx`의 `data-role`을 확인한다. [현재 색상표](DESIGN.md#현재-색상표)에서는 관리자 홈 본문이 네이비이고 편집기는 밝은 색으로 고정된다. 두 홈 본문에 공통 라이트·다크 테마를 쓰는 것은 [목표 색상표](DESIGN.md#목표-색상표)의 설계안이다. 독립 `/admin` 경로는 생성된 앱에만 있다. 역할 전환은 로그인·권한 판정과 구분한다.
-- **요구사항 추가**는 편집기 하단의 임시 목록에 문장을 등록하는 동작이다. 편집 상태와 요구사항은 새로고침하면 초기화된다. 요구사항은 서버로 전송하지 않으며 API가 꺼져도 편집할 수 있어야 한다.
-- **[독립 프로젝트 생성](README.md#독립-프로젝트-생성)**은 현재 홈 설정과 생성 옵션을 로컬 FastAPI로 전송한다. [skeleton/](skeleton/)을 사용해 새 폴더에 선택한 구성과 문서를 만든다. 생성된 프론트엔드는 사용자 `/`와 관리자 `/admin` 중 선택한 경로만 제공한다. 편집기, 요구사항과 AI 호출은 포함하지 않는다.
+- **[AI 대화](README.md#ai-대화)**는 우측 기본 탭이다. Enter·전송으로 현재 역할과 모든 페이지, 현재 요청과 직전 요청·결과 요약만 보낸다. 입력 중과 한글 조합 중에는 호출하지 않고 Shift+Enter는 줄바꿈이다. 유효한 결과를 한 번에 적용하고 마지막 요청을 묶어서 되돌린다. 실패·취소·대상 변경 시 화면을 덮어쓰거나 초안을 지우지 않는다. 새로고침하면 편집 상태와 대화는 초기화된다.
+- **[독립 프로젝트 생성](README.md#독립-프로젝트-생성)**은 선택 역할의 화면과 생성 옵션을 로컬 FastAPI로 전송한다. [skeleton/](skeleton/)을 사용해 새 폴더에 선택한 구성과 문서를 만든다. 사용자 `/`와 관리자 `/admin`은 기본 선택이며 관리자 옵션에는 `/login`도 포함된다. 편집기, 대화와 AI 호출은 포함하지 않는다.
+- **[생성 앱의 관리자 인증](README.md#생성한-앱의-관리자-첫-로그인)**에는 생성 앱 전용 DB의 리비전 `0002`와 서버 서명 키가 필요하다. 초기 비밀번호 변경 후 재로그인해야 한다. 인증 API나 DB가 없을 때도 관리자 홈을 열지 않는다. 비밀번호를 자동 입력하거나 토큰을 영구 저장하지 않는다.
 - **현재 백엔드**는 FastAPI의 `GET /health`와 `GET /api/health`로 프로세스 상태를 확인한다. `users` 초기 리비전 `0001`은 오프라인 SQL을 생성할 수 있다. 생성할 프로젝트 전용 PostgreSQL 연결·DB 생성·Alembic 적용은 [생성 API](backend/PROJECT_GENERATOR_REPORT.md)에서 선택한 경우에만 수행한다.
 - **향후 계획**은 프로젝트 저장·복원, 메뉴와 샘플 데이터 CRUD, 페이지·블록 편집, 프롬프트 복사와 결과 검토, 파일 내보내기 순이다. 각 단계의 검수 조건은 [구현 계획](PLAN.md)에 있다. 외부 AI API 자동 호출과 서버 저장은 후속 검토 대상이다.
 
@@ -25,9 +26,11 @@ Project Builder의 목표는 한 프로젝트에서 사용자 홈과 관리자 �
 | --- | --- | --- |
 | 역할·레이어·모바일·전체 폭 미리보기 | `App.tsx`의 `role`, `section`, `phone`, `preview`, `panel`과 [styles.css](frontend/src/styles.css)의 배치·미디어 쿼리 | [프론트엔드 검사](#프론트엔드-검사)와 선택·설정 유지 |
 | 속성·기본값·홈 표시 | [editor.ts](frontend/src/editor.ts)의 `sections`·`roles`·`initialSettings` → [Panels.tsx](frontend/src/Panels.tsx)의 `Pages`·`Properties` → [HomePreview.tsx](frontend/src/HomePreview.tsx). 패널은 [panels.css](frontend/src/panels.css), 홈은 [preview.css](frontend/src/preview.css) | 프론트엔드 검사와 두 역할의 속성·표시 비교 |
-| 요구사항·드로어 | `Panels.tsx`의 `Requirements`가 입력과 목록을 관리한다. `App`의 편집 패널과 `HomePreview`의 메뉴는 [useDrawerFocus.ts](frontend/src/useDrawerFocus.ts)를 공유한다 | 프론트엔드 검사와 [입력 및 초점 확인](#편집과-드로어-검수) |
+| 대화·드로어 | `AiDialog.tsx`의 `AiChat`과 `App.tsx`의 `sessions`가 입력과 대화를 관리한다. `App`의 편집 패널과 `HomePreview`의 메뉴는 [useDrawerFocus.ts](frontend/src/useDrawerFocus.ts)를 공유한다 | 프론트엔드 검사와 [입력 및 초점 확인](#편집과-드로어-검수) |
+| AI 대화 | [AiDialog.tsx](frontend/src/AiDialog.tsx) → [ai.ts](frontend/src/ai.ts) → [api/ai.py](backend/app/api/ai.py) → [services/ai.py](backend/app/services/ai.py) | 모의 API로 [즉시 적용·후속 수정·오류·되돌리기](DESIGN.md#ai-대화-검수), 프론트엔드와 백엔드 검사 |
 | 프로젝트 생성 | [ProjectDialog.tsx](frontend/src/ProjectDialog.tsx) → [projects.ts](frontend/src/projects.ts) → [api/projects.py](backend/app/api/projects.py) → [services/project_generator.py](backend/app/services/project_generator.py) | 변경한 쪽의 검사와 [생성 검수](#독립-프로젝트-생성-검수) |
 | 생성 화면과 템플릿 | [template_renderer.py](backend/app/services/template_renderer.py)의 `save_screen` → [generated.json](skeleton/frontend/src/generated.json) → [App.tsx](skeleton/frontend/src/App.tsx) | 임시 독립 폴더에서 설치와 빌드 후 선택한 경로와 메뉴 확인 |
+| 생성 앱 인증 | [AdminAccess.tsx](skeleton/frontend/src/AdminAccess.tsx) → [auth.ts](skeleton/frontend/src/auth.ts) → [auth.py](skeleton/backend/app/auth.py) | [모의 요청 검사](frontend/tests/auth.test.mjs)와 [생성 검수](#독립-프로젝트-생성-검수), 생성 앱 백엔드 변경 시 해당 앱의 테스트 |
 | API 상태·프록시 | `Panels.tsx`의 `ApiStatus` → [vite.config.ts](frontend/vite.config.ts)의 `server.proxy` → [backend/app/main.py](backend/app/main.py)의 `health` | 화면·Vite 변경은 프론트엔드 검사, 요청·응답·전달 방식 변경은 [개발 서버 연동](#개발-서버-연동)도 확인 |
 | FastAPI·의존성 | `backend/app/main.py`와 [backend/tests/test_health.py](backend/tests/test_health.py), [requirements.in](backend/requirements.in)과 [requirements.txt](backend/requirements.txt) | [백엔드 검사](#백엔드-검사). 상태 확인 계약 변경 시 개발 서버 연동도 확인 |
 | 모델·리비전·Alembic 설정 | [backend/app/models.py](backend/app/models.py)의 `Base.metadata`, [alembic.ini](backend/alembic.ini)의 `script_location`, [alembic/env.py](backend/alembic/env.py)의 실행 분기와 [versions/](backend/alembic/versions/) | 백엔드 검사와 [오프라인 SQL 검사](#오프라인-sql-검사) |
@@ -71,7 +74,7 @@ py -3.12 -m venv backend\.venv
 **기본 실행·검사·오프라인 SQL 생성에는 DB, 실제 환경 파일, API 키가 필요 없다.** 앱 시작과 상태 확인에서 DB 연결·테이블 생성·외부 AI 호출을 하지 않는다. 설정 형식은 각 구성의 `.env.example`에서만 확인한다. 실제 `.env` 파일을 열거나 덮어쓰지 않는다. 비밀값은 Git·코드·문서·로그·프론트엔드에 남기지 않는다.
 
 - [frontend/.env.example](frontend/.env.example)의 `VITE_API_PROXY_TARGET`에는 `/api`를 뺀 FastAPI 주소만 지정한다. 생략하거나 공백이면 `http://127.0.0.1:8000`을 쓴다. 주소 변경 후 Vite를 재시작한다. `VITE_` 값은 브라우저에 공개될 수 있다.
-- [backend/.env.example](backend/.env.example)의 `OPENAI_API_KEY`는 향후 서버 전용으로 비워 둔다. `DATABASE_URL`은 온라인 Alembic에서만 읽고 셸 값이 우선한다. PostgreSQL 생성·접속, 실제 DB와 비교하는 리비전 자동 생성, 온라인 적용·롤백은 별도 요청이 있을 때만 [DB 안내](docs/DATABASE.md)를 따라 진행한다.
+- [backend/.env.example](backend/.env.example)의 `OPENAI_API_KEY` 예시는 비워 둔다. AI 요청 시에만 서버가 키와 `OPENAI_MODEL`을 사용한다. `DATABASE_URL`은 온라인 Alembic에서만 읽고 셸 값이 우선한다. PostgreSQL 생성·접속, 실제 DB와 비교하는 리비전 자동 생성, 온라인 적용·롤백은 별도 요청이 있을 때만 [DB 안내](docs/DATABASE.md)를 따라 진행한다.
 
 ## 프론트엔드 검사
 
@@ -81,6 +84,8 @@ py -3.12 -m venv backend\.venv
 pnpm.cmd --dir frontend lint
 pnpm.cmd --dir frontend build
 node --experimental-strip-types --test frontend/tests/projects.test.mjs
+node --experimental-strip-types --test frontend/tests/ai.test.mjs
+node --experimental-strip-types --test frontend/tests/auth.test.mjs
 ```
 
 `lint`는 경고·오류 0건, `build`는 `tsc --noEmit`과 Vite 빌드가 모두 성공하고 `frontend/dist`가 생성되면 통과다. [Node 테스트](frontend/tests/projects.test.mjs)는 화면 설정 경계, 자동 추천과 경로, API 오류·비밀번호 보호를 확인한다. 실패하면 첫 오류가 발생한 단계의 소스나 설정을 수정한 뒤 같은 검사를 다시 실행한다.
@@ -90,7 +95,8 @@ node --experimental-strip-types --test frontend/tests/projects.test.mjs
 1. [프로젝트 생성 창](DESIGN.md#프로젝트-생성-창)을 열고 추천 이름을 각각 수정한 뒤 프로젝트명을 바꿔 직접 입력한 이름이 유지되는지 확인한다. 폴더 선택 취소, 중복 경로와 DB명, 포트 충돌, 구성·역할 미선택도 확인한다.
 2. 프론트엔드를 제외하면 두 역할을 끈다. 백엔드나 DB 생성을 제외하면 DB 확인과 마이그레이션을 생략한다. DB 생성 선택 시에는 모의 응답으로 연결·중복 확인을 검사한다. 비밀번호는 저장소, URL, 화면 요약, 오류나 생성된 프론트엔드에 노출하지 않는다.
 3. 생성과 재시도는 HTTP 202 접수 후 진행 응답으로 결과를 판단한다. 단계 이름·순서와 개수는 응답 배열을 따르고 `skipped`를 처리한 단계로 센다. 조회 오류 재확인과 실패 단계 재시도, 같은 설정 유지, 완료 후 실행 안내를 확인한다.
-4. 독립 프론트엔드는 포트가 치환된 임시 폴더의 `frontend`에서 `pnpm.cmd install --frozen-lockfile`, `pnpm.cmd lint`, `pnpm.cmd build`를 확인한다. `pnpm.cmd dev`로 선택한 경로에 직접 진입하고 새로고침 후 제목·인사말·표시 옵션·사이드바, 모바일 메뉴와 초점을 대조한다. `src/generated.json`에는 `project_name`, `include_user`, `include_admin`, `screen`만 넣는다.
+4. 독립 프론트엔드는 포트가 치환된 임시 폴더의 `frontend`에서 `pnpm.cmd install --frozen-lockfile`, `pnpm.cmd lint`, `pnpm.cmd build`를 확인한다. `pnpm.cmd dev`로 선택한 경로에 직접 진입하고 새로고침 후 제목·인사말·표시 옵션·사이드바, 모바일 메뉴와 초점을 대조한다. `src/generated.json`에는 `project_name`, `include_user`, `include_admin`, `screen`과 선택 사항인 `screens`만 넣는다. `screen`은 기존 6필드다. 생성 요청의 `screens`에는 두 역할을 모두 채우고 제외 역할에는 기본 화면을 사용한다. 생성 파일의 `screens`에는 선택한 역할만 남긴다. [편집기](frontend/src/PageContent.tsx)와 [독립 앱](skeleton/frontend/src/PageContent.tsx)의 메뉴·블록 순서와 버튼 동작을 대조한다.
+5. [생성 앱의 관리자 인증](DESIGN.md#생성-앱의-관리자-인증)은 모의 API로 로그인 실패, 권한 거절, 초기 비밀번호 변경과 재로그인, 만료, 로그아웃을 확인한다. 미인증 상태의 `/admin`과 새로고침은 `/login`으로 이동한다. 관리자만 포함하면 `/`도 로그인으로 보내고 사용자만 포함하면 `/login`, `/admin`을 제공하지 않는다. 캡처와 로그에는 비밀번호·토큰을 남기지 않는다.
 
 ### 편집과 드로어 검수
 
@@ -98,15 +104,15 @@ node --experimental-strip-types --test frontend/tests/projects.test.mjs
 
 | 입력·조작 | 기대 결과 | 다를 때 확인할 곳 |
 | --- | --- | --- |
-| 페이지 이름 수정 → 관리자 전환 → 미리보기 → 편집기로 | 왼쪽 페이지 목록과 펼친 홈 메뉴·상단에 같은 이름이 남는다. 최대 24자이며 공백뿐이면 ‘홈’으로 표시한다 | 모두 초기화되면 `App`의 `settings` 갱신을 본다. 목록만 다르면 `Pages`에 전달하는 `title`과 `HomePreview`의 `page`에서 `trim()`과 ‘홈’ 대체 처리를 비교한다 |
-| ‘본문’에서 인사말을 50자까지 편집하고 Space로 표시 옵션 전환 → 역할·크기 변경 | 선택 레이어와 설정은 유지되고 역할에 따라 호칭·프로필·배경이 바뀐다. 홈에 편집 패널·요구사항·API 상태가 섞이지 않는다 | `Properties`의 값과 `HomePreview`의 렌더링을 대조한다. 색상 견본과 `--home-bg`가 사용자 `#F6F8FC`, 관리자 `#14185A`인지 확인한다 |
+| 사용자 홈 이름 수정 → 관리자 전환 → 미리보기 → 사용자 복귀 | 관리자 제목은 독립적이다. 사용자 목록과 상단에 수정한 이름이 남고 별도 메뉴 이름은 유지한다. 홈 이름은 최대 24자이며 공백뿐이면 ‘홈’으로 표시한다 | `sessions[role].screen`과 `manualEdit`, `pageName`을 확인한다 |
+| ‘본문’에서 인사말을 50자까지 편집하고 Space로 표시 옵션 전환 → 역할·크기 변경 | 선택 레이어와 설정은 유지되고 역할에 따라 호칭·프로필·배경이 바뀐다. 홈에 편집 패널·대화·API 상태가 섞이지 않는다 | `Properties`의 값과 `HomePreview`의 렌더링을 대조한다. 색상 견본과 `--home-bg`가 사용자 `#F6F8FC`, 관리자 `#14185A`인지 확인한다 |
 | 1024px에서 ‘화면에 맞춤’ → ‘모바일’ → ‘미리보기’ → ‘편집기로’ | 처음에는 세 열과 접을 수 있는 고정 메뉴(220px ↔ 72px)가 보인다. 모바일에서는 양 패널을 유지하고 홈 폭만 최대 390px로 줄이며 메뉴를 드로어로 연다. 전체 폭에서는 패널과 폭 제한이 사라지고 고정 메뉴가 보인다. 복귀하면 모바일 선택이 유지된다 | `App.tsx`의 `phone`·`preview`와 `styles.css`의 `.phone`·`.expanded` 규칙을 대조한다 |
 | 1023px에서 ‘화면에 맞춤’ → 전체 폭 미리보기 → 편집 복귀 | 양 패널은 도구 모음 버튼으로 연다. 홈 메뉴는 전체 폭에서도 드로어다. 편집 패널을 열고 1024px로 넓히면 열린 패널이 닫힌다 | 홈은 `drawerQuery`와 `drawer`, 패널은 `.workspace[data-panel]`과 미디어 쿼리를 본다. 본문 글자 크기는 `preview.css`의 컨테이너 조건도 확인한다 |
-| 요구사항에 공백만 입력하고 Enter → 양쪽에 공백이 있는 문구를 Enter 또는 ‘추가’로 등록 | 두 번째 문구만 앞뒤 공백 없이 추가된다. 500자 제한, 입력 초기화와 개수 증가, 접기·펼치기와 미리보기 복귀 후 유지, 개별 삭제와 개수 감소를 확인한다. 새로고침하면 목록과 설정이 초기화된다 | 버튼과 Enter 결과가 다르면 `Requirements`의 `disabled`와 `onSubmit`이 같은 `draft.trim()` 결과를 쓰는지 확인한다 |
+| 우측 대화에서 공백 → 한글 조합 → 여러 줄 입력 → 전송 → 후속 수정 → 되돌리기 | 공백·조합·줄바꿈은 전송하지 않는다. 500자 초과도 한 번 전송하며 성공하면 요약과 결과가 표시된다. 오류 시 초안을 유지하고 역할과 페이지 변경 뒤 늦게 도착한 응답은 버린다 | `AiChat`의 조합 이벤트와 `App`의 `pending`, `requestChat`, `undoTurn`을 확인한다 |
 
-**1023px에서 [두 드로어의 초점](DESIGN.md#드로어-초점)을 각각 검사한다.** 열면 첫 버튼에 초점이 간다. 마지막 활성 요소(`button:enabled, input:enabled`)에서 Tab을 누르면 처음으로, 처음에서 Shift+Tab을 누르면 마지막으로 이동해야 한다. Escape·닫기 버튼·배경 클릭으로 닫고 초점이 처음 열었던 버튼으로 돌아오는지 확인한다.
+**1023px에서 [두 드로어의 초점](DESIGN.md#드로어-초점)을 각각 검사한다.** 열면 첫 버튼에 초점이 간다. 마지막 활성 요소(`button:enabled, input:enabled, select:enabled, textarea:enabled`)에서 Tab을 누르면 처음으로, 처음에서 Shift+Tab을 누르면 마지막으로 이동해야 한다. Escape·닫기 버튼·배경 클릭으로 닫고 초점이 처음 열었던 버튼으로 돌아오는지 확인한다.
 
-- **편집 패널**을 ‘페이지 목록’으로 열면 ‘페이지 닫기’에 초점이 간다. 이어서 ‘본문’을 선택하면 ‘속성 닫기’로 이동한다. 여기서 Escape를 누르면 **‘페이지 목록’**으로 돌아간다. ‘속성 열기’로 직접 열었다면 **‘속성 열기’**로 돌아간다. 다르면 `openDrawer`에서 저장한 `triggerRef`와 `useDrawerFocus`에 전달한 `activeDrawer`를 확인한다. 패널이 열린 동안 `main`에 `inert`가 적용된다.
+- **편집 패널**을 ‘페이지 목록’으로 열면 ‘페이지 닫기’에 초점이 간다. 이어서 ‘본문’을 선택하면 ‘편집 도구 닫기’로 이동한다. 여기서 Escape를 누르면 **‘페이지 목록’**으로 돌아간다. ‘AI 대화와 속성 열기’로 직접 열었다면 **‘AI 대화와 속성 열기’**로 돌아간다. 다르면 `openDrawer`에서 저장한 `triggerRef`와 `useDrawerFocus`에 전달한 `activeDrawer`를 확인한다. 패널이 열린 동안 `main`에 `inert`가 적용된다.
 - **홈 메뉴**는 ‘메뉴 열기’를 누르면 ‘메뉴 닫기’에 초점이 간다. Tab으로 홈에 이동하고 Enter를 누른다. 메뉴가 닫히면서 ‘메뉴 열기’로 돌아와야 한다. 열린 동안 `.home-view`에 `inert`가 적용된다. 두 드로어의 가림막 모두 `tabIndex={-1}`로 Tab 순서에서 제외한다.
 
 ## 개발 서버 연동
@@ -142,7 +148,7 @@ Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5173/api/health | Select-Obj
 | 직접 요청은 성공하지만 5173만 실패 | Vite의 `strictPort: true` 때문에 5173이 사용 중이면 자동으로 다른 포트로 옮겨 가지 않는다. `server.proxy`가 `/api` 경로를 보존하는지와 [대상 주소](#실행-환경과-설정)를 확인한다. 정적 빌드에는 개발 프록시가 없다 |
 | 앱 테스트는 통과했는데 ‘연결 안 됨’ 표시 | 테스트는 Vite를 통과하지 않으므로 위 세 응답을 비교한다. 모두 200이면 JSON의 `status`와 `ApiStatus`의 요청 취소·재확인 상태를 본다. HTTP 오류, 잘못된 본문, 5초 후 요청 취소는 실패로 표시한다 |
 
-실패 상황은 직접 띄운 API를 Ctrl+C로 종료한 뒤 ‘API 연결 다시 확인’을 눌러 재현한다. ‘연결 안 됨’ 상태에서도 페이지 이름 수정과 요구사항 추가가 가능해야 한다. 확인 후 직접 시작한 나머지 서버도 각 창에서 Ctrl+C로 종료한다.
+실패 상황은 직접 띄운 API를 Ctrl+C로 종료한 뒤 ‘API 연결 다시 확인’을 눌러 재현한다. ‘연결 안 됨’ 상태에서도 페이지 이름 수정과 초안 작성가 가능해야 한다. 확인 후 직접 시작한 나머지 서버도 각 창에서 Ctrl+C로 종료한다.
 
 ## 백엔드 검사
 
@@ -193,6 +199,6 @@ git status --short --branch --untracked-files=all
 
 변경 이유와 파일 경로, 재현 조건, 실행 위치·명령·실제 결과를 한국어로 보고한다. 기존 실패, 이번 변경으로 발생한 실패, 실행하지 못한 검사와 이유를 구분한다. 다음 예시의 경로와 결과는 실제 작업에 맞춰 바꿔 쓴다.
 
-> `frontend/src/Panels.tsx`에서 공백뿐인 요구사항의 등록을 막았습니다. 루트에서 `pnpm.cmd --dir frontend lint`와 `pnpm.cmd --dir frontend build`가 통과했습니다. 1024px와 1023px에서 공백만 입력하고 Enter를 눌러도 개수가 유지됐습니다. 모바일 실기기는 사용할 수 없어 브라우저 폭을 바꿔 확인했습니다.
+> `frontend/src/AiDialog.tsx`에서 공백뿐인 요청의 전송을 막았습니다. 루트에서 `pnpm.cmd --dir frontend lint`와 `pnpm.cmd --dir frontend build`가 통과했습니다. 1024px와 1023px에서 공백만 입력하고 Enter를 눌러도 요청이 없었습니다. 모바일 실기기는 사용할 수 없어 브라우저 폭을 바꿔 확인했습니다.
 
 > `backend/tests/test_health.py`에서 두 경로의 응답 본문을 검사하도록 수정했습니다. `backend`에서 `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`를 실행해 한 테스트 안의 두 GET 요청이 모두 HTTP 200과 `{"status":"ok"}`를 반환하는 것을 확인했습니다. 5173 포트 충돌로 Vite를 통한 응답과 화면의 연결 표시는 확인하지 못했습니다.

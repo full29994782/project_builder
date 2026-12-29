@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { initialSettings, screenError } from '../src/editor.ts'
-import { check, defaults, destination, generationFor, getJob, suggest } from '../src/projects.ts'
+import { initialSettings, newSession, screenError } from '../src/editor.ts'
+import { adminSetup, check, defaults, destination, generationFor, getJob, projectScreens, suggest } from '../src/projects.ts'
 
 const secret = 'dummy+value@123'
 const project = { ...defaults, db_password: secret, screen: initialSettings }
+
+test('기본 관리자 로그인과 생성 옵션별 준비 안내에 접속 정보가 섞이지 않는다', () => {
+  assert.ok(defaults.include_frontend && defaults.include_user && defaults.include_admin)
+  assert.match(adminSetup(project), /첫 로그인/)
+  assert.match(adminSetup({ ...project, include_backend: false }), /VITE_API_PROXY_TARGET/)
+  assert.match(adminSetup({ ...project, create_db: false }), /새 PostgreSQL/)
+  assert.match(adminSetup({ ...project, run_migrations: false }), /alembic upgrade head/)
+  assert.match(adminSetup({ ...project, create_env: false }), /DATABASE_URL/)
+  assert.equal(adminSetup({ ...project, include_admin: false }), '')
+  assert.equal(adminSetup({ ...project, include_frontend: false }), '')
+  assert.ok(!adminSetup(project).includes(secret))
+})
 
 test('같은 탭에서 작업을 이어갈 때 제출한 설정과 작업 ID만 유지하고 비밀번호는 제외한다', () => {
   const job = { id: 'job-1', status: 'pending', steps: [], message: '생성 대기 중' }
@@ -71,4 +83,19 @@ test('진행 조회의 HTTP 오류, 실패 단계와 DB 접속 문자열에서 �
   assert.equal(job.status, 'failed')
   assert.ok(!job.message.includes(encodeURIComponent(secret)))
   assert.ok(!job.steps[0].message.includes(secret))
+})
+
+test('생성 요청은 이전 6필드를 유지하고 선택하지 않은 역할의 문구를 제외한다', () => {
+  const screens = { user: newSession().screen, admin: newSession().screen }
+  screens.user.greeting = '사용자 문구'
+  screens.admin.greeting = '관리자 문구'
+  assert.deepEqual(projectScreens(defaults, screens).screens, screens)
+  for (const role of ['user', 'admin']) {
+    const selected = projectScreens({ ...defaults, include_user: role === 'user', include_admin: role === 'admin' }, screens)
+    assert.deepEqual(Object.keys(selected.screen), Object.keys(initialSettings))
+    assert.equal(selected.screen.greeting, screens[role].greeting)
+    assert.deepEqual(selected.screens[role], screens[role])
+    assert.ok(!JSON.stringify(selected).includes(screens[role === 'user' ? 'admin' : 'user'].greeting))
+  }
+  assert.deepEqual(projectScreens({ ...defaults, include_frontend: false }, screens), { screen: initialSettings })
 })

@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, ChevronRight, FolderPlus, X } from 'lucide-react'
-import { screenError, type Settings } from './editor'
+import { initialSettings, screenError, type Screens } from './editor.ts'
+import { validScreen } from './ai'
 import { Basics, Configuration } from './ProjectOptions'
 import { Result, Review } from './ProjectResult'
-import { check, defaults, generationFor, getJob, request, suggest, type Generation, type Options } from './projects'
+import { check, defaults, generationFor, getJob, projectScreens, request, suggest, type Generation, type Options } from './projects'
 import './project.css'
 
 const stages = ['기본 정보', '구성 및 설치', '최종 확인', '생성 결과']
@@ -14,8 +15,8 @@ function combinationError(o: Options) {
   if (o.include_frontend && o.include_backend && o.frontend_port === o.backend_port) return '두 서버의 포트를 다르게 지정하세요.'
 }
 
-export default function ProjectDialog({ screen, resume, onClose }: {
-  screen: Settings
+export default function ProjectDialog({ screens, resume, onClose }: {
+  screens: Screens
   resume: Generation | null
   onClose: (generation: Generation | null) => void
 }) {
@@ -35,7 +36,7 @@ export default function ProjectDialog({ screen, resume, onClose }: {
   const running = job?.status === 'pending' || job?.status === 'running'
   const project = generation
     ? { ...generation.project, db_password: options.db_password }
-    : { ...options, screen, project_name: options.project_name.trim(), parent_dir: options.parent_dir.trim() }
+    : { ...options, ...projectScreens(options, screens), project_name: options.project_name.trim(), parent_dir: options.parent_dir.trim() }
   const missingPassword = generation?.passwordRequired && !project.db_password
   const close = () => onClose(generation)
 
@@ -130,13 +131,14 @@ export default function ProjectDialog({ screen, resume, onClose }: {
   }
 
   function validate() {
-    const issue = screenError(screen) || (stage === 1 && combinationError(options))
+    const issue = stage === 1 && (combinationError(options) || screenError(project.screen)
+      || (Object.values(project.screens ?? {}).some(screen => !validScreen(screen)) && '역할별 페이지와 메뉴 설정을 확인하세요.'))
     if (issue) return setError(issue)
     void perform('설정 확인 중', async () => {
       // 이전 단계로 돌아간 경우 뒤쪽의 미완성 입력이 경로 확인을 가로막지 않게 한다.
       const { project_name, description, parent_dir, folder_name, db_name } = project
       const basic = {
-        ...defaults, project_name, description, parent_dir, folder_name, db_name, screen,
+        ...defaults, project_name, description, parent_dir, folder_name, db_name, screen: initialSettings,
         create_db: options.create_db, run_migrations: options.run_migrations,
       }
       const result = await check('projects/validate', stage === 0 ? basic : project)

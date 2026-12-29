@@ -82,8 +82,10 @@ def verify(client: httpx.Client, parent: str) -> None:
         assert failed["status"] == "failed" and not target.exists()
         assert failed["steps"][1]["status"] == "failed"
         connect.side_effect = None
-        connection.execute.return_value.fetchone.side_effect = [None, (72,), (72,), (72,), ("alembic_version", "users")]
-        connection.execute.return_value.fetchall.return_value = [("0001",)]
+        connection.execute.return_value.fetchone.side_effect = [
+            None, (72,), (72,), (72,), ("alembic_version", "users"), (True,),
+        ]
+        connection.execute.return_value.fetchall.return_value = [("0002",)]
         with patch("app.services.project_generator.run_command") as command:
             assert post(f"projects/{job_id}/retry")["id"] == job_id
             done = wait_for_job(client, job_id)

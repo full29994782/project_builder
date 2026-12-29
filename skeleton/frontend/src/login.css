@@ -1,0 +1,82 @@
+.access {
+  --highlight: #57e4ff;
+  display: flex;
+  min-height: 100dvh;
+  padding: clamp(20px, 3.5vw, 48px);
+  color: #f5faff;
+  background:
+    linear-gradient(#70b4ff09 1px, transparent 1px) center / 48px 48px,
+    linear-gradient(90deg, #70b4ff09 1px, transparent 1px) center / 48px 48px,
+    radial-gradient(ellipse at 30% 42%, #102e56, #060b18 68%);
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  color-scheme: dark;
+}
+.access-brand, .access-mode, .access a, .access button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.access-brand { font-weight: 680; font-size: 18px; letter-spacing: -.3px; }
+.access-brand img { width: 30px; }
+.access-body {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  width: min(100%, 1220px);
+  margin: auto;
+  padding: 24px 0 32px;
+  gap: 5%;
+  grid-template-columns: 1.35fr minmax(390px, 1fr);
+}
+.access .orbit { width: min(100%, 72vh); height: auto; }
+.access form {
+  width: min(100%, 440px);
+  border-radius: 22px;
+  border: 1px solid #9bc1fc38;
+  background: linear-gradient(155deg, #18335ad9, #0a1528ed);
+  box-shadow: 0 30px 80px #01040c66, inset 0 1px #ffffff0c;
+  padding: clamp(24px, 4vw, 42px);
+}
+.access-mode { color: #61f2d1; font: 600 12px monospace; letter-spacing: .17em; }
+.access h1 { font-size: clamp(23px, 5vw, 30px); margin: 14px 0 24px; }
+.access p, .access label { color: #cfdef3; line-height: 1.55; }
+.access p { margin-top: -8px; }
+.access [role="status"] { color: #7bf8db; }
+.access [role="alert"] { color: #ffc7c7; margin-top: 18px; }
+.access label { display: block; margin-top: 18px; font-weight: 550; }
+.access input {
+  display: block;
+  width: 100%;
+  height: 48px;
+  margin-top: 7px;
+  padding: 0 14px;
+  background: #050e20a6;
+  border: 1px solid #526984;
+  border-radius: 10px;
+  color: white;
+  font: inherit;
+  font-size: 16px;
+}
+.access button, .access a { margin: 18px auto 0; width: fit-content; color: #bbd6f7; text-decoration: none; }
+.access a { min-height: 30px; }
+.access a:hover, .access button:hover { color: white; background: transparent; text-decoration: underline; }
+.access button[type="submit"] {
+  margin-top: 26px;
+  width: 100%;
+  height: 50px;
+  background: linear-gradient(100deg, #419fff, #42e1ff);
+  color: #03132a;
+  font-size: 16px;
+  font-weight: 750;
+  border-radius: 11px;
+  box-shadow: 0 10px 28px #199aff38;
+  text-decoration: none;
+}
+.access button[type="submit"]:enabled:hover { filter: brightness(1.1); }
+.access button:disabled { opacity: .65; cursor: wait; }
+.access :focus-visible { outline-offset: 3px; }
+@media (width < 1024px) {
+  .access-body { grid-template-columns: minmax(0, 1fr); padding-bottom: 30px; }
+  .access .orbit { display: none; }
+}

@@ -1,12 +1,14 @@
 import type { CSSProperties } from 'react'
-import { Box, House, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
-import { roles, type Role, type Settings } from './editor'
+import PageContent from './PageContent'
+import { Box, FileText, House, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
+import { currentPage, pageName, roles, type Role, type Screen } from './editor'
 import type { DrawerProps } from './useDrawerFocus'
 import './preview.css'
 
 type Props = {
   role: Role
-  settings: Settings
+  settings: Screen
+  onNavigate: (id: string) => void
   drawer: boolean
   drawerProps?: DrawerProps
   onOpenMenu: (button: HTMLButtonElement) => void
@@ -14,11 +16,12 @@ type Props = {
   onCollapse: () => void
 }
 
-export default function HomePreview({ role, settings, drawer, drawerProps, onOpenMenu, onCloseMenu, onCollapse }: Props) {
+export default function HomePreview({ role, settings, drawer, drawerProps, onNavigate, onOpenMenu, onCloseMenu, onCollapse }: Props) {
   const open = !!drawerProps
-  const { title, collapsed, showProfile, showGreeting, greeting, showEmpty } = settings
+  const { pages, collapsed, showProfile, showGreeting, greeting, showEmpty } = settings
   const { color, initial, label } = roles[role]
-  const page = title.trim() || '홈'
+  const page = currentPage(settings)
+  const greet = page.id === 'home' && showGreeting
   const toggle = drawer ? '메뉴 열기' : collapsed ? '사이드바 펼치기' : '사이드바 접기'
 
   return (
@@ -35,9 +38,15 @@ export default function HomePreview({ role, settings, drawer, drawerProps, onOpe
             <strong>Workspace</strong>
             {drawer && <button aria-label="메뉴 닫기" onClick={onCloseMenu}><X /></button>}
           </div>
-          <button className="home-link" aria-current="page" title={page} onClick={onCloseMenu}>
-            <House /><span>{page}</span>
-          </button>
+          {pages.map(item => {
+            const name = item.menuLabel.trim() || pageName(item)
+            return (
+              <button key={item.id} className="home-link" aria-current={page === item ? 'page' : undefined}
+                title={name} aria-label={name} onClick={() => { onNavigate(item.id); onCloseMenu() }}>
+                {item.id === 'home' ? <House /> : <FileText />}<span>{name}</span>
+              </button>
+            )
+          })}
         </nav>
       )}
       <div className="home-view" inert={open}>
@@ -48,12 +57,14 @@ export default function HomePreview({ role, settings, drawer, drawerProps, onOpe
           >
             {drawer ? <Menu /> : collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
           </button>
-          <strong>{page}</strong>
+          <strong>{pageName(page)}</strong>
           {showProfile && <span className="profile"><b>{initial}</b>{label}</span>}
         </div>
-        <div className="home-body" role="region" aria-label="홈 본문" tabIndex={showGreeting || showEmpty ? 0 : undefined}>
-          {showGreeting && <h2>{greeting} <span>{label}님!</span></h2>}
-          {showEmpty && (
+        <div key={role + ':' + page.id} className="home-body" role="region" aria-label={pageName(page) + ' 본문'}
+          tabIndex={greet || showEmpty || page.blocks.length ? 0 : undefined}>
+          {greet && <h2>{greeting} <span>{label}님!</span></h2>}
+          <PageContent page={page} pages={pages} onNavigate={onNavigate} />
+          {showEmpty && !page.blocks.length && (
             <div className="empty-home">
               <img src="/empty.svg" alt="" />
               <h3>아직 콘텐츠가 없어요</h3>

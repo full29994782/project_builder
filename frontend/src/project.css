@@ -9,20 +9,26 @@
   font-weight: 600;
 }
 .create-project:enabled:hover, .project-dialog .outline:enabled:hover { background: var(--accent-light); }
-@media (width < 760px) {
+@media (width < 880px) {
   .app-header .breadcrumb, .app-header .project-title { display: none; }
 }
+@media (width < 720px) {
+  .app-header .local-note { display: none; }
+  .ai-settings { margin-left: auto; }
+}
 @media (width < 620px) {
-  .create-project { margin-left: auto; padding: 0 10px; font-size: 13px; }
+  .app-header .ai-settings, .create-project { padding: 0 10px; font-size: 13px; }
   .create-project + .primary { margin-left: 0; }
 }
-@media (width < 450px) {
+@media (width < 520px) {
   .create-project + .primary span { display: none; }
   .app-header .create-project + .primary { padding: 0; width: 36px; }
 }
+@media (width < 440px) {
+  .app-header h1 span { display: none; }
+}
 @media (width < 370px) {
-  .app-header h1 { font-size: 15px; }
-  .app-header h1 img, .create-project svg { display: none; }
+  .create-project svg { display: none; }
 }
 
 .project-dialog {
@@ -121,6 +127,7 @@
 }
 .project-path strong { display: block; color: var(--ink); margin-top: 3px; font-size: 14px; }
 .choice-row { flex-wrap: wrap; gap: 6px 22px; background: var(--faint); border-radius: 8px; padding: 8px 12px; }
+.choice-row .hint { margin: 0; flex-basis: 100%; }
 .project-dialog .choice { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 14px; cursor: pointer; min-height: 26px; }
 .project-dialog .choice:has(:disabled) { color: var(--sub); cursor: not-allowed; }
 .project-dialog [type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }

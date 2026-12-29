@@ -1,34 +1,95 @@
 import os
 import re
 from pathlib import Path, PureWindowsPath
-from typing import Annotated
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 ROOT = Path(__file__).resolve().parents[2]
 SKELETON = ROOT / "skeleton"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 Port = Annotated[int, Field(ge=1, le=65535)]
+PageTitle = Annotated[str, Field(max_length=24)]
+Greeting = Annotated[str, Field(max_length=50)]
 
 
 class GenerationError(Exception):
     """Only fixed, user-visible messages may cross the API boundary."""
 
 
-class Screen(BaseModel):
+class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    title: str = Field(max_length=24)
-    greeting: str = Field(max_length=50)
+
+class Screen(StrictModel):
+    title: PageTitle
+    greeting: Greeting
     showGreeting: bool
     showEmpty: bool
     showProfile: bool
     collapsed: bool
 
 
-class ProjectRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class Block(StrictModel):
+    id: str
+    type: Literal["text", "list", "table", "button"]
+    text: str
+    items: list[str]
+    columns: list[str]
+    rows: list[list[str]]
+    targetPageId: str
 
+    @model_validator(mode="after")
+    def check_content(self) -> Self:
+        if self.type != "list" and self.items:
+            raise ValueError("Only lists have items")
+        if self.type == "table":
+            if not self.columns or any(len(row) != len(self.columns) for row in self.rows):
+                raise ValueError("Invalid table dimensions")
+        elif self.columns or self.rows:
+            raise ValueError("Only tables have columns and rows")
+        if self.type != "button" and self.targetPageId:
+            raise ValueError("Only buttons can navigate")
+        return self
+
+
+class Page(StrictModel):
+    id: str
+    title: str
+    menuLabel: str
+    blocks: list[Block]
+
+
+class RoleScreen(Screen):
+    activePageId: str
+    pages: list[Page]
+
+    @model_validator(mode="after")
+    def check_pages(self) -> Self:
+        pages = {page.id: page for page in self.pages}
+        if len(pages) != len(self.pages) or any(
+            not key.strip() or re.match(r"^\s*(?:[a-zA-Z][\w+.-]*:|[/\\]{2})", key) for key in pages
+        ):
+            raise ValueError("Invalid or duplicate page id")
+        if "home" not in pages or pages["home"].title != self.title or self.activePageId not in pages:
+            raise ValueError("Invalid home or active page")
+        blocks = set()
+        for page in self.pages:
+            for block in page.blocks:
+                if not block.id.strip() or block.id in blocks:
+                    raise ValueError("Invalid or duplicate block id")
+                blocks.add(block.id)
+                if block.targetPageId and block.targetPageId not in pages:
+                    raise ValueError("Unknown target page")
+        return self
+
+
+class Screens(StrictModel):
+    user: RoleScreen
+    admin: RoleScreen
+
+
+class ProjectRequest(StrictModel):
     project_name: str = Field(default="", max_length=100)
     description: str = Field(default="", max_length=2000)
     parent_dir: str = Field(default="", max_length=4096)
@@ -50,6 +111,14 @@ class ProjectRequest(BaseModel):
     frontend_port: Port = 5174
     backend_port: Port = 8001
     screen: Screen
+    screens: Screens | None = None
+
+    @field_validator("screens")
+    @classmethod
+    def require_both_roles(cls, screens: Screens | None) -> Screens:
+        if screens is None:
+            raise ValueError("Omit screens or supply both roles")
+        return screens
 
     def suggestions(self) -> dict[str, str]:
         name = self.project_name.strip()

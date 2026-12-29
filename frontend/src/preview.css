@@ -51,12 +51,13 @@
   margin-top: 16px;
   padding: 0 12px;
   justify-content: flex-start;
-  background: var(--selection);
-  color: var(--highlight);
-  font-weight: 650;
+  color: var(--secondary);
+  font-weight: 550;
   gap: 10px;
   border-radius: 8px;
 }
+.home-link + .home-link { margin-top: 4px; }
+.home-link[aria-current] { background: var(--selection); color: var(--highlight); font-weight: 650; }
 .home-link svg, .home-topbar svg { width: 19px; height: 19px; }
 .home-link span, .home-topbar strong { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 [data-collapsed="true"] .home-sidebar { width: 72px; }

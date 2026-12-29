@@ -96,8 +96,11 @@ class Workspace:
             raise GenerationError("기존 파일을 덮어쓸 수 없습니다.") from None
         self.files[path] = digest
 
-    def check_file(self, path: Path) -> None:
-        if is_link(path) or not path.is_file() or hashlib.sha256(path.read_bytes()).digest() != self.files[path]:
+    def check_file(self, path: Path, *, expected_prefix: bytes = b"") -> None:
+        if is_link(path) or not path.is_file():
+            raise GenerationError("작업에서 만든 파일이 변경되었거나 사라졌습니다.")
+        data = path.read_bytes()
+        if hashlib.sha256(data).digest() != self.files[path] or not data.startswith(expected_prefix):
             raise GenerationError("작업에서 만든 파일이 변경되었거나 사라졌습니다.")
 
     def check(self) -> None:
@@ -130,6 +133,9 @@ class Workspace:
 
     def save_screen(self, req: ProjectRequest) -> None:
         data = req.model_dump(include={"project_name", "include_user", "include_admin", "screen"})
+        if req.screens is not None:
+            roles = {name for name, enabled in (("user", req.include_user), ("admin", req.include_admin)) if enabled}
+            data["screens"] = req.screens.model_dump(include=roles)
         self.write(GENERATED, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
     def templates(self, req: ProjectRequest, *, frontend: bool) -> None:

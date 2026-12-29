@@ -1,3 +1,4 @@
+import asyncio
 import json
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from app.main import app
 from app.services import database_creator as db, project_generator as jobs
 from app.services.env_generator import database_url, environment_files
 from app.services.template_renderer import DOCUMENTS, Workspace, render
+from tests.test_chat import EDIT, SCREEN, bad_screens
 from tests.verify_generator import sample
 
 
@@ -98,12 +100,28 @@ class GenerationTests(TestCase):
         self.assertEqual(make_url(database_url(req)).username, "local user")
         self.assertNotIn(password, repr(req))
 
+    def test_signing_key_only_in_backend_local_env(self):
+        req = self.request()
+        with patch("app.services.env_generator.secrets.token_urlsafe", side_effect=["first", "second"]) as token:
+            examples = environment_files(req, frontend=True, example=True)
+            token.assert_not_called()
+            self.assertIn("\nSECRET_KEY=\n", examples["backend/.env.example"])
+            self.assertNotIn("SECRET_KEY", examples["frontend/.env.example"])
+            for key in ("first", "second"):
+                files = environment_files(req, frontend=True, example=False)
+                token.assert_called_with(48)
+                self.assertIn(f"SECRET_KEY={key}\n", files["backend/.env"])
+                self.assertNotIn("SECRET_KEY", files["frontend/.env"])
+        with patch.dict("os.environ", SECRET_KEY="hidden"):
+            self.assertNotIn("SECRET_KEY", jobs.child_environment())
+
     def test_redact_before_bounding_by_lines_and_bytes(self):
         password = "YOUR_PASSWORD" + "@:/%# +한글"
         raw = "\n".join(str(i) for i in range(75)) + "\n"
         raw += f"denied {password}\n{quote(password, safe='')}\n{quote_plus(password)}\n"
         raw += "DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost/custom_db\n"
         raw += "postgresql://postgres:YOUR_PASSWORD@localhost/custom_db\npassword=YOUR_PASSWORD\n"
+        raw += "SECRET_KEY=YOUR_PASSWORD\n$2b$12$YOUR_PASSWORD\n"
         raw += "ERROR: permission denied"
         safe = jobs.safe_tail(raw.encode(), password)
         self.assertNotIn("YOUR_PASSWORD", safe)
@@ -155,6 +173,18 @@ class GenerationTests(TestCase):
         self.assertEqual(set(generated), {"project_name", "include_user", "include_admin", "screen"})
         self.assertEqual(generated["screen"], screen)
 
+    def test_builder_ai_is_not_copied(self):
+        req = self.request(create_db=False, create_env=False)
+        with patch("app.services.ai.settings") as settings:
+            job = self.wait(jobs.start(req))
+            self.assertEqual(job["status"], "succeeded", job)
+            settings.assert_not_called()
+        for path in self.root.rglob("*"):
+            if path.is_file():
+                data = path.read_bytes().lower()
+                self.assertNotIn(b"openai", data, path.name)
+                self.assertNotIn(b"/api/ai/", data, path.name)
+
     def test_failed_migration_log_and_resume(self):
         req = self.request(include_frontend=False)
         failure = subprocess.CalledProcessError(
@@ -173,8 +203,12 @@ class GenerationTests(TestCase):
             self.assertNotIn("YOUR_PASSWORD", repr(jobs._jobs[job["id"]]))
             with self.assertRaises(GenerationError):
                 jobs.retry(job["id"], self.request(include_frontend=False, db_name="other"))
+            with self.assertRaises(GenerationError):
+                jobs.retry(job["id"], self.request(include_frontend=False, db_password="changed"))
             before = (self.root / "README.md").stat().st_mtime_ns
-            done = self.wait(jobs.retry(job["id"], req))
+            with patch("app.services.env_generator.secrets.token_urlsafe") as token:
+                done = self.wait(jobs.retry(job["id"], req))
+                token.assert_not_called()
             self.assertEqual(done["status"], "succeeded", done)
             self.assertIn("permission denied", done["steps"][11]["message"])
             self.assertEqual(before, (self.root / "README.md").stat().st_mtime_ns)
@@ -196,6 +230,20 @@ class GenerationTests(TestCase):
             jobs.retry(failed["id"], req)
         self.assertEqual(readme.read_text(encoding="utf-8"), "edited")
 
+    def test_retry_requires_identical_role_screens(self):
+        options = {"create_db": False, "create_env": False, "screens": {"user": SCREEN, "admin": EDIT}}
+        req = self.request(**options)
+        with patch.object(Workspace, "save_screen", side_effect=GenerationError("모의 저장 실패")):
+            failed = self.wait(jobs.start(req))
+        self.assertEqual(failed["steps"][5]["status"], "failed")
+        changed = self.request(**{**options, "screens": {"user": EDIT, "admin": EDIT}})
+        with self.assertRaisesRegex(GenerationError, "같은 설정"):
+            jobs.retry(failed["id"], changed)
+        done = self.wait(jobs.retry(failed["id"], req))
+        self.assertEqual(done["status"], "succeeded", done)
+        saved = json.loads((self.root / "frontend/src/generated.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["screens"], options["screens"])
+
     def test_duplicate_stops_before_folder_and_database_creation(self):
         req = self.request()
         with (
@@ -213,6 +261,22 @@ class GenerationTests(TestCase):
             conn.execute.return_value.fetchone.return_value = (72,)
             with self.assertRaisesRegex(GenerationError, "바뀌었습니다"):
                 db.verify(self.request(), 71, migrated=False)
+
+    def test_migration_requires_head_and_bcrypt_admin(self):
+        with patch.object(psycopg, "connect") as connect:
+            query = connect.return_value.__enter__.return_value.execute.return_value
+            query.fetchall.return_value = [("0001",)]
+            query.fetchone.side_effect = [(71,), ("alembic_version", "users")]
+            with self.assertRaisesRegex(GenerationError, "Alembic"):
+                db.verify(self.request(), 71, migrated=True)
+            query.fetchall.return_value = [("0002",)]
+            for row in (None, (False,), (True,)):
+                query.fetchone.side_effect = [(71,), ("alembic_version", "users"), row]
+                if row == (True,):
+                    db.verify(self.request(), 71, migrated=True)
+                else:
+                    with self.assertRaisesRegex(GenerationError, "관리자"):
+                        db.verify(self.request(), 71, migrated=True)
 
     def test_missing_frontend_and_backend_options(self):
         with patch.object(jobs, "SKELETON", self.parent):
@@ -234,6 +298,50 @@ class GenerationTests(TestCase):
 
 
 class LocalAPITests(IsolatedAsyncioTestCase):
+    async def test_role_screens_are_validated_before_start_or_retry(self):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1:18081") as client:
+            with patch.object(jobs, "start") as start, patch.object(jobs, "retry") as retry:
+                for screens in (None, {"user": EDIT}, {"user": EDIT, "admin": SCREEN, "extra": EDIT},
+                                *({"user": SCREEN, "admin": bad} for bad in bad_screens())):
+                    for suffix in ("validate", "generate", "job/retry"):
+                        response = await client.post("/api/projects/" + suffix, json={
+                            **sample(""), "screens": screens, "create_db": False, "create_env": False,
+                        })
+                        self.assertEqual(response.status_code, 422)
+                        self.assertNotIn("YOUR_PASSWORD", response.text)
+                start.assert_not_called()
+                retry.assert_not_called()
+
+    async def test_role_screens_generation(self):
+        screens = {"user": SCREEN, "admin": EDIT}
+        with tempfile.TemporaryDirectory() as parent, patch.object(psycopg, "connect") as connect:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1:18081") as client:
+                for name, roles in (("both", ["user", "admin"]), ("user", ["user"]), ("admin", ["admin"])):
+                    data = {**sample(parent), "screens": screens, "create_db": False, "create_env": False,
+                            "folder_name": name, "include_user": "user" in roles, "include_admin": "admin" in roles}
+                    self.assertTrue((await client.post("/api/projects/validate", json=data)).json()["ok"])
+                    response = await client.post("/api/projects/generate", json=data)
+                    self.assertEqual(response.status_code, 202)
+                    job_id = response.json()["id"]
+                    for _ in range(500):
+                        done = (await client.get(f"/api/projects/{job_id}/progress")).json()
+                        if done["status"] in {"failed", "succeeded"}:
+                            break
+                        await asyncio.sleep(0.01)
+                    self.assertEqual(done["status"], "succeeded", done)
+                    self.assertEqual(len(done["steps"]), 15)
+                    root = Path(parent) / name
+                    saved = json.loads((root / "frontend/src/generated.json").read_text(encoding="utf-8"))
+                    self.assertEqual(saved, {
+                        **{key: data[key] for key in ("project_name", "screen", "include_user", "include_admin")},
+                        "screens": {role: screens[role] for role in roles},
+                    })
+                    for path in root.rglob("*"):
+                        if path.is_file():
+                            content = path.read_bytes().lower()
+                            self.assertFalse(any(m in content for m in (b"openai", b"/api/ai/", b"gpt-")), path.name)
+            connect.assert_not_called()
+
     async def test_origin_and_invalid_body_never_echo_credentials(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1:18081") as client:
             for headers in ({"origin": "https://remote.invalid"}, {"origin": "null"}, {"host": "remote.invalid"},

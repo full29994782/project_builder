@@ -29,7 +29,7 @@ def pick_folder():
         result = subprocess.run(
             [sys.executable, "-I", "-X", "utf8", str(Path(__file__).with_name("picker.py"))],
             check=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, encoding="utf-8", timeout=300,
+            stderr=subprocess.DEVNULL, encoding="utf-8", timeout=300, env=jobs.child_environment(),
         )
         return {"path": result.stdout}
     except (OSError, subprocess.SubprocessError):
