@@ -16,6 +16,7 @@ MESSAGES = {
     "too_large": "화면과 직전 대화를 포함한 요청 본문이 서버의 8 MiB 안전 한도를 넘었습니다.",
     "sensitive": "요청, 현재 화면과 이전 대화에서 키, 접속 정보, 로컬 경로나 제어 문자를 제거하세요.",
     "busy": "이전 AI 요청을 처리 중입니다. 완료 후 다시 시도하세요.",
+    "stale_confirmation": "이미 종료되었거나 현재 화면과 다른 확인입니다. 요청을 새로 보내세요.",
     "config": "서버의 OpenAI 설정을 확인하세요.",
     "no_key": "서버에 OpenAI API 키가 없습니다. 키를 설정한 뒤 다시 시도하세요.",
     "auth": "OpenAI 인증에 실패했습니다. 서버의 키와 모델 접근 권한을 확인하세요.",
@@ -28,7 +29,6 @@ MESSAGES = {
     "timeout": "모델 응답 시간이 초과되었습니다. 화면을 변경하지 않았습니다.",
     "provider": "OpenAI 요청에 실패했습니다. 서버의 모델 설정과 연결 상태를 확인하세요.",
     "refused": "모델이 요청을 거절했습니다. 변경할 내용을 다르게 설명해 보세요.",
-    "unsupported": "요청 전체를 처리할 수 없습니다. 홈 설정, 페이지, 메뉴, 문구, 목록, 표와 내부 이동 버튼만 지원합니다.",
     "invalid": "모델 응답의 형식이나 화면 연결이 올바르지 않아 변경을 적용하지 않았습니다.",
 }
 
@@ -62,7 +62,8 @@ class ChatBodyLimit:
 
 def chat_error(exc: AIError) -> JSONResponse:
     return JSONResponse(
-        {"code": exc.code, "message": MESSAGES[exc.code], **exc.metrics}, exc.status, headers=_headers,
+        {"status": "failed", "code": exc.code, "message": MESSAGES[exc.code], **exc.metrics},
+        exc.status, headers=_headers,
     )
 
 
@@ -90,7 +91,15 @@ async def edit(request: ScreenRequest | ChatRequest):
             return chat_error(AIError("busy", 409))
         return JSONResponse({"code": "busy"}, 409, headers=_headers)
     try:
-        return JSONResponse(await propose(request), headers=_headers)
+        result = await propose(request)
+        response = JSONResponse(result, headers=_headers)
+        # Only commit a validated, serializable outcome while still holding the edit lock.
+        if isinstance(request, ChatRequest) and request.pending and (
+            result["status"] in ("applied", "partial", "unchanged")
+            or (result["status"] == "needs_confirmation" and result["pending"]["id"] != request.pending.id)
+        ):
+            request.pending.consume()
+        return response
     except AIError as exc:
         if isinstance(request, ChatRequest):
             return chat_error(exc)

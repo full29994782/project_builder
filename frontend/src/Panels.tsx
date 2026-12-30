@@ -218,7 +218,7 @@ export function Properties({ role, section, settings, update }: PropertiesProps)
                 onChange={event => update({ menuLabel: event.target.value })} />
             </label>
             <label className="field">역할 경로
-              <span className="locked-field"><input value={role === 'user' ? '/' : '/admin'} readOnly /><LockKeyhole /></span>
+              <span className="locked-field"><input value={page.path ?? (role === 'user' ? '/' : '/admin')} readOnly /><LockKeyhole /></span>
             </label>
           </>
         )}
@@ -239,7 +239,8 @@ export function Properties({ role, section, settings, update }: PropertiesProps)
         {section === 'body' && home && (
           <ScreenField name="greeting" value={settings.greeting} update={update} />
         )}
-        {section === 'body' && <p>현재 페이지의 본문 블록 {page.blocks.length}개를 AI 대화에서 추가·수정·삭제할 수 있습니다.</p>}
+        {section === 'body' && (page.kind === 'manage' ? <p>여기서는 샘플로 검색과 상세 보기를 확인합니다. 실제 데이터는 생성한 앱에서 관리하세요.</p>
+          : <p>현재 페이지의 본문 블록 {page.blocks.length}개를 AI 대화에서 추가·수정·삭제할 수 있습니다.</p>)}
       </div>
       {(section === 'page' || section === 'body') && (
         <>

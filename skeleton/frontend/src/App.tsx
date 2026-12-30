@@ -1,26 +1,55 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Box, FileText, House, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
-import AdminAccess from './AdminAccess'
+import AdminAccess, { type AdminSession } from './AdminAccess'
+import RecordPage from './RecordPage'
+import { sampleStore } from './records'
+import { resourceSource } from './resources'
+import { noticeSource } from './notices'
+import { roleScreen, route } from './routes'
 import PageContent, { type Page } from './PageContent'
 import project from './generated.json'
 
 const { include_admin, include_user, project_name } = project
-type Screen = typeof project.screen & { activePageId: string, pages: Page[] }
-const { screens } = project as { screen: typeof project.screen, screens?: Partial<Record<'user' | 'admin', Screen>> }
 function pageName(page: Page) {
   return page.title.trim() || (page.id === 'home' ? '홈' : '제목 없음')
 }
 const mobile = window.matchMedia('(width < 1024px)')
 
-function Home({ logout }: { logout?: () => void }) {
+function Home({ logout, token, denied }: Partial<AdminSession>) {
   const admin = !!logout
   const label = admin ? '관리자' : '사용자'
-  const screen = screens?.[admin ? 'admin' : 'user'] ?? {
-    ...project.screen, activePageId: 'home',
-    pages: [{ id: 'home', title: project.screen.title, menuLabel: project.screen.title, blocks: [] }],
+  const [screen] = useState(() => roleScreen(admin))
+  const [selected, setSelected] = useState(() => route(location.pathname, admin)!)
+  const { page, detailId } = selected
+  const entity = screen.entities?.find(item => page.kind === 'manage' && item.name === page.entity)
+  const [partners] = useState(() => sampleStore())
+  const source = useMemo(() => {
+    if (page.kind !== 'manage') return
+    if (admin && (!token || !denied)) return
+    const access = token && denied ? { token, denied } : undefined
+    if (page.entity === 'notices') return noticeSource(access)
+    if (entity) return resourceSource(entity, access)
+    // Legacy partner samples only. A missing API cannot silently convert DB writes to samples.
+    if (page.entity === 'partners' && admin && page.source === 'sample') return partners(page)
+  }, [page, entity, partners, admin, token, denied])
+  function navigate(id: string, detailId?: number) {
+    const page = screen.pages.find(item => item.id === id)
+    if (!page) return
+    const base = page.path ?? (admin ? '/admin' : '/')
+    const path = detailId ? base + '/' + detailId : base
+    if (location.pathname !== path || selected.page.id !== id) history.pushState({ id }, '', path)
+    setSelected({ page, detailId })
   }
-  const [selected, setSelected] = useState(screen.activePageId)
-  const page = screen.pages.find(item => item.id === selected) ?? screen.pages[0]
+  useEffect(() => {
+    if (page.path && !detailId && location.pathname !== page.path) history.replaceState({ id: page.id }, '', page.path)
+    const back = () => {
+      const next = route(location.pathname, admin, history.state?.id)
+      if (next) setSelected(next)
+      else location.reload()
+    }
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [admin, page, detailId])
   const greet = page.id === 'home' && screen.showGreeting
   const [collapsed, setCollapsed] = useState(screen.collapsed)
   const [narrow, setNarrow] = useState(mobile.matches)
@@ -46,7 +75,7 @@ function Home({ logout }: { logout?: () => void }) {
         const name = item.menuLabel.trim() || pageName(item)
         return (
           <button key={item.id} className="home-link" aria-current={page === item ? 'page' : undefined}
-            title={name} aria-label={name} onClick={() => { setSelected(item.id); drawer.current?.close() }}>
+            title={name} aria-label={name} onClick={() => { navigate(item.id); drawer.current?.close() }}>
             {item.id === 'home' ? <House /> : <FileText />}<span>{name}</span>
           </button>
         )
@@ -79,8 +108,12 @@ function Home({ logout }: { logout?: () => void }) {
         <main key={page.id} aria-label={label + ' ' + pageName(page)}
           tabIndex={greet || screen.showEmpty || page.blocks.length ? 0 : undefined}>
           {greet && <h1>{screen.greeting} <span>{label}님!</span></h1>}
-          <PageContent page={page} pages={screen.pages} onNavigate={setSelected} />
-          {screen.showEmpty && !page.blocks.length && (
+          {page.kind === 'manage' && source
+            ? <RecordPage view={page} entity={entity} source={source} detailId={detailId}
+                onDetail={admin ? undefined : id => navigate(page.id, id)} />
+            : <PageContent page={page} pages={screen.pages} onNavigate={navigate} entities={screen.entities}
+                runtime={{ access: token && denied ? { token, denied } : undefined }} />}
+          {screen.showEmpty && !page.kind && !page.blocks.length && (
             <div className="empty">
               <img src="/empty.svg" alt="" />
               <h2>아직 콘텐츠가 없어요</h2>
@@ -95,7 +128,7 @@ function Home({ logout }: { logout?: () => void }) {
 
 export default function App() {
   const path = location.pathname
-  if (path === '/' && include_user) return <Home />
+  if (include_user && route(path, false)) return <Home />
   if (include_admin && /^\/(login|admin)\/?$/.test(path)) {
     return <AdminAccess home={Home} />
   }

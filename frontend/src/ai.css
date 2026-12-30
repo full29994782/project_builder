@@ -139,6 +139,7 @@
   height: 36px;
 }
 .chat-history {
+  position: relative;
   flex: 1 1 0;
   min-height: 84px;
   overflow-y: auto;
@@ -146,26 +147,28 @@
   line-height: 1.6;
   scrollbar-width: thin;
 }
-.chat-start { padding: 18px 2px; }
-.chat-start > svg {
-  background: var(--accent-light);
-  color: var(--accent);
-  padding: 10px;
-  border-radius: 14px;
-  width: 42px;
-  height: 42px;
-}
-.chat-start h3 { margin-block: 8px 4px; font-size: 17px; letter-spacing: -.4px; }
-.chat-start p { color: var(--sub); font-size: 13px; }
+.chat-start { display: grid; gap: 8px; padding: 18px 2px; }
+.chat-start h3 { display: flex; align-items: center; gap: 7px; font-size: 17px; letter-spacing: -.4px; }
+.chat-start h3 svg { color: var(--accent); }
+.chat-start p { color: var(--sub); font-size: 13px; margin-bottom: 6px; }
+.chat-history article + .chat-start { margin-top: 16px; border-top: 1px solid var(--line); padding-block: 12px 0; }
+.chat-history article + .chat-start h3 { font-size: 14px; }
 .chat-start button, .ai-undo {
-  margin-top: 14px;
   padding: 7px 10px;
   color: var(--accent);
   font-size: 13px;
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+.chat-start button { justify-content: space-between; min-height: 44px; text-align: left; }
+.ai-undo { margin-top: 14px; }
 .chat-history article + article { margin-top: 24px; }
+.chat-results { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-replies { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.chat-replies button { min-width: 54px; min-height: 36px; padding: 0 13px; font-size: 13px; border-radius: 8px; }
+.chat-replies button:not(.primary) { border: 1px solid var(--line); color: var(--ink); }
+.chat-replies button:disabled:not(.primary), .chat-actions button:disabled:not(.primary) { color: var(--muted); }
+.chat-reason { margin: 10px 0; padding: 10px 12px; border-radius: 8px; background: #fff6e8; color: #764618; font-size: 13px; }
 .chat-history article p { white-space: pre-wrap; }
 .chat-request {
   width: fit-content;
@@ -222,6 +225,11 @@
 }
 @media (height < 650px) {
   .chat-target { padding-block: 8px; }
+  .chat-history { padding-block: 6px; }
+  .chat-start { padding-block: 0; gap: 6px; }
+  .chat-start p { margin-bottom: 0; }
+  .chat-history article + .chat-start { margin-top: 4px; padding-top: 4px; }
+  .ai-undo { margin-top: 6px; }
   .composer { padding-block: 6px; }
   .chat[data-expanded="true"] textarea { height: 26dvh; }
 }

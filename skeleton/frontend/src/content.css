@@ -42,3 +42,117 @@ div.page-block {
 }
 button.page-action:enabled:hover, .home-preview .page-action:enabled:hover { background: #2746d9; color: white; }
 .page-action:disabled { background: var(--selection); color: var(--secondary); cursor: not-allowed; }
+
+.page-block { min-width: 0; }
+.page-block[data-tone="muted"] { color: var(--secondary); }
+.page-block[data-tone="primary"]:not(button) { color: var(--highlight); }
+.page-block[data-tone="danger"]:not(button),
+.page-block [role="alert"], .workbook [data-error="true"] { color: #b33042; }
+[data-role="admin"] .page-block[data-tone="danger"]:not(button),
+[data-role="admin"] .page-block [role="alert"],
+[data-role="admin"] .workbook [data-error="true"] { color: #ffafbd; }
+button.page-action[data-tone="danger"] { color: white; background: #b33042; }
+button.page-action[data-tone="muted"] { color: var(--secondary); background: var(--selection); }
+.page-action { overflow-wrap: anywhere; max-width: 100%; }
+.page-action:enabled:hover { filter: brightness(.95); }
+.block-group:not(dialog), dialog.block-group[open], .block-form, .workbook {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  white-space: normal;
+}
+.block-group > .page-block, .page-block strong { margin-block: 0; }
+.block-group[data-layout="card"], dialog.block-group {
+  padding: clamp(12px, 3cqi, 24px);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--surface);
+  color: inherit;
+  box-shadow: 0 4px 16px #12275b08;
+}
+dialog.block-group {
+  inset: 0;
+  margin: auto;
+  width: min(540px, 92vw);
+  height: fit-content;
+  max-height: 92dvh;
+}
+dialog.block-group::backdrop { background: #0e173c80; }
+.block-group[data-layout="row"] { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.block-group[data-layout="row"] > strong { width: 100%; }
+.block-group[data-layout="row"] > .page-block:not(button) { flex: 1 1 175px; }
+.block-tabs, .block-modal-title, .workbook strong, .sheet-summary {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.block-modal-title { justify-content: space-between; }
+.block-tabs { border-bottom: 1px solid var(--edge); }
+.block-tabs button, .sheet-summary button, .block-modal-title button {
+  width: auto;
+  height: auto;
+  padding: 8px;
+  color: var(--secondary);
+  background: transparent;
+  font-size: 14px;
+}
+.block-tabs button[aria-pressed="true"] {
+  color: var(--highlight);
+  box-shadow: inset 0 -2px var(--highlight);
+  border-radius: 0;
+}
+.block-form label, .workbook label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-weight: 600;
+  line-height: 1.55;
+  min-width: 0;
+}
+.block-form :is(input, textarea, select), .workbook input {
+  font: inherit;
+  font-weight: 450;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #c9d4e4;
+  border-radius: 9px;
+  background: var(--surface);
+  color: inherit;
+}
+[data-role="admin"] .block-form :is(input, textarea, select), [data-role="admin"] .workbook input {
+  color-scheme: dark;
+  background: #20266b;
+  border-color: #ffffff4a;
+}
+.block-form :is(input, textarea)::placeholder { color: currentColor; opacity: .68; }
+.block-form :is(input, textarea, select):focus-visible, .workbook input:focus-visible {
+  outline: 2px solid var(--highlight);
+  outline-offset: 1px;
+}
+.block-form textarea { resize: vertical; }
+.block-form label.field-check { flex-direction: row; align-items: center; }
+.block-form input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: #3959ed; }
+.block-form [role], .workbook p, .workbook label span { font-size: 13px; font-weight: 450; }
+.block-form [role="status"], .workbook p, .workbook label span { color: var(--secondary); }
+.workbook input::file-selector-button, .block-form input::file-selector-button {
+  border: none;
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: var(--selection);
+  color: var(--highlight);
+  margin-right: 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.sheet-summary { font-size: 13px; }
+.sheet-summary b { margin-right: auto; }
+.sheet-summary button:disabled { opacity: .4; }
+.workbook .table-wrap { max-height: 400px; }
+.workbook :is(td, th) { white-space: pre-wrap; max-width: 260px; }
+.workbook :is(th, td):first-child { min-width: 3em; color: var(--secondary); }
+@container (width < 380px) {
+  .block-group[data-layout="row"] > .page-block:not(button) { flex-basis: 100%; }
+  .block-form :is(input, textarea, select) { font-size: 16px; }
+  .workbook .page-action { width: 100%; }
+}

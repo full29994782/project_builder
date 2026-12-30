@@ -16,11 +16,12 @@ from app.main import app
 from app.models import Base, User
 
 
-class AuthTest(IsolatedAsyncioTestCase):
+class AuthCase(IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.key = secrets.token_urlsafe(48)
         self.enterContext(patch.dict(os.environ, SECRET_KEY=self.key))
         engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        self.engine = engine
         self.addCleanup(engine.dispose)
         Base.metadata.create_all(engine)
         self.db = self.enterContext(Session(engine))
@@ -49,6 +50,8 @@ class AuthTest(IsolatedAsyncioTestCase):
             "current_password": current, "new_password": new,
         })
 
+
+class AuthTest(AuthCase):
     async def test_login_and_me(self):
         response = await self.login()
         self.assertEqual(response.status_code, 200)

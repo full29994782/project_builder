@@ -1,19 +1,21 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowLeft, ChevronRight, CloudOff, Eye, Files, FolderPlus, Monitor, Settings2,
   ShieldCheck, Smartphone, Sparkles, UserRound,
 } from 'lucide-react'
 import {
-  applyTurn, manualEdit, newSession, roles, undoTurn, type Role, type Section, type Session, type Update,
+  applyTurn, askConfirmation, closeConfirmation, lastChange, manualEdit, newSession, roles, undoTurn,
+  type ChatAction, type Role, type Section, type Session, type Update,
 } from './editor'
-import { addReport, readModel, readTokens, requestChat, saveTokens } from './ai'
+import { addReport, readModel, readTokens, requestChat, saveTokens, StaleConfirmationError } from './ai'
 import AiSettingsDialog from './AiSettingsDialog'
 import AiChat from './AiDialog'
 import { Pages, Properties } from './Panels'
 import HomePreview from './HomePreview'
-import ProjectDialog from './ProjectDialog'
+import ProjectDialog, { type RoleOptions } from './ProjectDialog'
 import type { Generation } from './projects'
 import { useDrawerFocus } from './useDrawerFocus'
+import { createSamples } from './samples'
 
 const drawerQuery = window.matchMedia('(width < 1024px)')
 type Drawer = 'pages' | 'properties' | 'menu'
@@ -21,12 +23,14 @@ type Drawer = 'pages' | 'properties' | 'menu'
 function App() {
   const [role, setRole] = useState<Role>('user')
   const [sessions, setSessions] = useState(() => ({ user: newSession(), admin: newSession() }))
+  const [samples] = useState(createSamples)
   const session = sessions[role]
   const settings = session.screen
   const [tab, setTab] = useState<'chat' | 'properties'>('chat')
   const [width, setWidth] = useState<number>()
   const [busy, setBusy] = useState(false)
   const pending = useRef<AbortController | null>(null)
+  const draftVersion = useRef(0)
   const [section, setSection] = useState<Section>('page')
   const [preview, setPreview] = useState(false)
   const [editingModel, setEditingModel] = useState(false)
@@ -34,6 +38,9 @@ function App() {
   const [tokens, setTokens] = useState(readTokens)
   const [creating, setCreating] = useState(false)
   const [lastGeneration, setLastGeneration] = useState<Generation | null>(null)
+  const [included, setIncluded] = useState<RoleOptions>({ include_frontend: true, include_user: true, include_admin: true })
+  const latest = useRef({ sessions, role, section, included })
+  useLayoutEffect(() => { latest.current = { sessions, role, section, included } }, [sessions, role, section, included])
   const [phone, setPhone] = useState(false)
   const [narrow, setNarrow] = useState(drawerQuery.matches)
   const pagesButton = useRef<HTMLButtonElement>(null)
@@ -96,6 +103,7 @@ function App() {
   }, [])
 
   function selectSection(next: Section) {
+    cancel('선택 영역이 바뀌어 응답을 적용하지 않았습니다. 현재 화면을 확인하고 다시 보내세요.')
     setSection(next)
     setTab('properties')
     if (narrow) setActiveDrawer('properties')
@@ -111,42 +119,109 @@ function App() {
     setTokens(prev => addReport(prev, { latest: null, model: null, limit: null }))
     pending.current = null
     setBusy(false)
-    change(current => ({ ...current, error: message }))
+    change(current => ({ ...closeConfirmation(current, '답변 대기를 종료했습니다.'), error: message }))
+  }
+
+  function dismissQuestion(message: string) {
+    if (session.confirmation) change(current => closeConfirmation(current, message))
   }
 
   function switchRole(next: Role) {
     if (next === role) return
     cancel('역할이 바뀌어 응답을 적용하지 않았습니다. 요청을 다시 보낼 수 있습니다.')
+    dismissQuestion('역할이 바뀌어 답변 대기를 종료했습니다.')
     setRole(next)
   }
 
   function navigate(id: string) {
     if (id === settings.activePageId || !settings.pages.some(page => page.id === id)) return
     cancel('페이지가 바뀌어 응답을 적용하지 않았습니다. 대상을 확인하고 다시 보내세요.')
+    dismissQuestion('페이지가 바뀌어 답변 대기를 종료했습니다.')
     change(current => ({ ...current, screen: { ...current.screen, activePageId: id } }))
     setSection('page')
   }
 
   const update: Update = changes => {
     cancel('화면을 직접 수정해 응답을 적용하지 않았습니다. 요청을 다시 보낼 수 있습니다.')
+    dismissQuestion('화면을 직접 수정해 답변 대기를 종료했습니다.')
     change(current => manualEdit(current, changes))
   }
 
-  async function send() {
-    const request = session.draft
-    if (!request.trim() || pending.current || model === '') return
+  function undo() {
+    const origin = lastChange(session)?.origin
+    change(undoTurn)
+    setSection(origin?.section ?? 'page')
+    if (origin) setRole(origin.role)
+  }
+
+  async function send(action?: ChatAction) {
+    const prompt = session.confirmation?.pending
+    const activeId = latest.current.sessions[role].confirmation?.pending.id
+    if (pending.current || model === '' || latest.current.role !== role || prompt?.id !== activeId
+      || (action && !prompt)) return
+    const include = action === 'include' ? session.confirmation?.include : undefined
+    const restart = !!include || action === 'new'
+    const answer = !restart && prompt && activeId ? { pending: prompt, activeId } : undefined
+    const quick = action === '예' || action === '아니요'
+    const request = quick ? action : include && prompt ? prompt.request : session.draft
+    if (!request.trim()) return
+    const version = draftVersion.current
+    const selection = include ? { ...included, include_frontend: true, ['include_' + include]: true } : included
+    if (include) setIncluded(selection)
+    if (restart) dismissQuestion('새 요청을 시작했습니다.')
+    const screens = { user: sessions.user.screen, admin: sessions.admin.screen }
+    // Screens are immutable. Every selection, option or editing event invalidates this request.
     const controller = new AbortController()
     pending.current = controller
     setBusy(true)
     change(current => ({ ...current, error: '' }))
     try {
-      const { screen, summary } = await requestChat(role, settings, request, session.turns.at(-1) ?? null,
-        model, controller.signal, report => setTokens(prev => addReport(prev, report)))
-      if (controller.signal.aborted) return
-      change(current => applyTurn(current, screen, { request, summary }))
+      const result = await requestChat(role, screens, request, lastChange(session),
+        model, controller.signal, report => setTokens(prev => addReport(prev, report)), selection, answer)
+      if (controller.signal.aborted || pending.current !== controller) return
+      const current = latest.current
+      if (screens.user !== current.sessions.user.screen || screens.admin !== current.sessions.admin.screen
+        || role !== current.role || section !== current.section || current.included !== selection
+        || current.sessions[role].confirmation?.pending.id !== answer?.activeId) {
+        cancel('화면이 바뀌어 적용하지 않았습니다. 현재 화면을 확인하고 다시 보내세요.')
+        return
+      }
+      // A later draft can even have the same text as the one sent.
+      const untouched = version === draftVersion.current
+      const received = (source: Session) => untouched && source.draft === request ? { ...source, draft: '' } : source
+      const { role: target, screen, summary, applied, deferred, status } = result
+      if (status === 'needs_confirmation') {
+        const includeRole = !selection[`include_${target}`] ? target : undefined
+        change(current => askConfirmation(received(current), request, result.pending, deferred, includeRole))
+        return
+      }
+      if (status === 'unchanged') {
+        change(current => closeConfirmation(received(current), summary, request))
+        return
+      }
+      const turn = {
+        request: answer?.pending.request ?? request, summary, applied, deferred,
+        pageId: screen.activePageId, origin: { role, section },
+      }
+      setSessions(all => {
+        const source = received(all[role])
+        if (target === role) return {
+          ...all, [role]: applyTurn(source, screen, { ...turn, answer: answer && request }),
+        }
+        return {
+          ...all, [role]: closeConfirmation(source, `${roles[target].label} 화면에 적용했습니다.`, request),
+          [target]: applyTurn(all[target], screen, turn),
+        }
+      })
+      setRole(target)
       setSection('page')
     } catch (error) {
-      if (!controller.signal.aborted) change(current => ({ ...current, error: (error as Error).message }))
+      if (controller.signal.aborted || pending.current !== controller) return
+      const restore = (quick || include) && !session.draft && version === draftVersion.current
+      change(current => ({
+        ...(error instanceof StaleConfirmationError ? closeConfirmation(current, '확인 질문이 만료되었습니다.') : current),
+        draft: restore ? request : current.draft, error: (error as Error).message,
+      }))
     } finally {
       if (pending.current === controller) {
         pending.current = null
@@ -190,11 +265,15 @@ function App() {
         )}
         {!preview && (
           <button className="create-project" disabled={busy} aria-haspopup="dialog"
-            onClick={() => { dismissDrawer(); setCreating(true) }}>
+            onClick={() => { cancel('생성 설정을 열어 응답을 적용하지 않았습니다. 설정을 확인하고 다시 보내세요.'); dismissDrawer(); setCreating(true) }}>
             <FolderPlus />프로젝트 생성
           </button>
         )}
-        <button className="primary" aria-label={preview ? '편집기로' : '미리보기'} onClick={() => { dismissDrawer(); setPreview(!preview) }}>
+        <button className="primary" aria-label={preview ? '편집기로' : '미리보기'} onClick={() => {
+          cancel('보기가 바뀌어 응답을 적용하지 않았습니다. 현재 화면을 확인하고 다시 보내세요.')
+          dismissDrawer()
+          setPreview(!preview)
+        }}>
           {preview ? <><ArrowLeft /> 편집기로</> : <><Eye /><span>미리보기</span></>}
         </button>
       </header>
@@ -203,8 +282,12 @@ function App() {
           onSave={next => { checkLimitModel(null); setModel(next); setEditingModel(false) }} />
       )}
       {creating && (
-        <ProjectDialog screens={{ user: sessions.user.screen, admin: sessions.admin.screen }} resume={lastGeneration} onClose={generation => {
+        <ProjectDialog screens={{ user: sessions.user.screen, admin: sessions.admin.screen }} roles={included} resume={lastGeneration} onClose={(generation, selected) => {
           setLastGeneration(generation)
+          if (selected.include_admin !== included.include_admin || selected.include_user !== included.include_user) {
+            dismissQuestion('프로젝트 구성이 바뀌어 답변 대기를 종료했습니다.')
+          }
+          setIncluded(selected)
           setCreating(false)
         }} />
       )}
@@ -240,6 +323,7 @@ function App() {
           <div className={phone && !preview ? 'stage phone' : 'stage'}>
             <HomePreview
               role={role} settings={settings} drawer={drawer} onNavigate={navigate}
+              samples={samples} onInteract={() => cancel('목록을 조작해 응답을 적용하지 않았습니다. 현재 화면을 확인하고 다시 보내세요.')}
               drawerProps={activeDrawer === 'menu' ? drawerProps : undefined}
               onOpenMenu={(button) => openDrawer('menu', button)} onCloseMenu={closeDrawer}
               onCollapse={() => update({ collapsed: !settings.collapsed })}
@@ -257,8 +341,12 @@ function App() {
           </div>
           {tab === 'chat' ? (
             <AiChat role={role} session={session} model={model} busy={busy} visible={!preview && (!narrow || !!panel)}
-              onRole={switchRole} onPage={navigate} onDraft={draft => change(current => ({ ...current, draft, error: '' }))}
-              onSend={send} onCancel={() => cancel()} onUndo={() => { change(undoTurn); setSection('page') }} />
+              onRole={switchRole} onPage={navigate} onDraft={draft => {
+                draftVersion.current++
+                change(current => ({ ...current, draft, error: '' }))
+              }}
+              onView={id => { navigate(id); closeDrawer() }}
+              onSend={send} onCancel={() => pending.current ? cancel() : dismissQuestion('답변을 취소했습니다.')} onUndo={undo} />
           ) : (
             <Properties key={role + ':' + settings.activePageId} role={role} section={section}
               settings={settings} update={update} />

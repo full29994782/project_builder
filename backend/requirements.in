@@ -6,3 +6,5 @@ psycopg[binary]>=3.2,<4
 python-dotenv>=1.1,<2
 httpx>=0.28,<1
 bcrypt==5.1.0
+openpyxl>=3.1.5,<4
+defusedxml>=0.7.1,<1

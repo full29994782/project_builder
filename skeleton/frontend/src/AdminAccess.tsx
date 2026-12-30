@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ComponentType, type FormEvent } from 'react'
+import { route } from './routes'
 import { ArrowLeft, ArrowRight, LogOut, ShieldCheck } from 'lucide-react'
 import { AuthError, changePassword, login, passwordError, remainingTime, verify, type Session } from './auth'
 import project from './generated.json'
@@ -8,12 +9,18 @@ function message(error: unknown) {
   return error instanceof AuthError ? error.message : '인증에 실패했습니다. 다시 로그인하세요.'
 }
 
-export default function AdminAccess({ home: Home }: { home: ComponentType<{ logout: () => void }> }) {
+export type AdminSession = { logout: () => void, token: string, denied: (message: string) => void }
+
+export default function AdminAccess({ home: Home }: { home: ComponentType<AdminSession> }) {
   const [session, setSession] = useState<Session | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const pending = useRef<AbortController | null>(null)
+  const [destination] = useState(() => {
+    const path = history.state?.destination
+    return typeof path === 'string' && route(path, true) ? path : '/admin'
+  })
   const changing = !!session?.changeRequired
 
   const signOut = useCallback((notice = '', error = '') => {
@@ -78,7 +85,8 @@ export default function AdminAccess({ home: Home }: { home: ComponentType<{ logo
   }, [session, signOut])
 
   const logout = () => signOut('로그아웃했습니다.')
-  if (session && !changing) return <Home logout={logout} />
+  const denied = useCallback((error: string) => signOut('', error), [signOut])
+  if (session && !changing) return <Home logout={logout} token={session.token} denied={denied} />
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -106,7 +114,7 @@ export default function AdminAccess({ home: Home }: { home: ComponentType<{ logo
         const result = await login(get('username').trim(), current, signal)
         if (signal.aborted) return
         setSession(result)
-        if (!result.changeRequired) history.replaceState(null, '', '/admin')
+        if (!result.changeRequired) history.replaceState(null, '', destination)
       }
     } catch (error) {
       if (signal.aborted) return

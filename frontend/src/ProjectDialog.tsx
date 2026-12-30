@@ -15,15 +15,18 @@ function combinationError(o: Options) {
   if (o.include_frontend && o.include_backend && o.frontend_port === o.backend_port) return '두 서버의 포트를 다르게 지정하세요.'
 }
 
-export default function ProjectDialog({ screens, resume, onClose }: {
+export type RoleOptions = Pick<Options, 'include_frontend' | 'include_user' | 'include_admin'>
+
+export default function ProjectDialog({ screens, roles, resume, onClose }: {
   screens: Screens
+  roles: RoleOptions
   resume: Generation | null
-  onClose: (generation: Generation | null) => void
+  onClose: (generation: Generation | null, roles: RoleOptions) => void
 }) {
   const modal = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const manual = useRef({ folder_name: false, db_name: false })
-  const [options, setOptions] = useState(defaults)
+  const [options, setOptions] = useState({ ...defaults, ...roles })
   const [setupStage, setStage] = useState(0)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -38,7 +41,11 @@ export default function ProjectDialog({ screens, resume, onClose }: {
     ? { ...generation.project, db_password: options.db_password }
     : { ...options, ...projectScreens(options, screens), project_name: options.project_name.trim(), parent_dir: options.parent_dir.trim() }
   const missingPassword = generation?.passwordRequired && !project.db_password
-  const close = () => onClose(generation)
+  const close = () => {
+    // Only remember the role switches. Credentials and prior job settings stay in this dialog.
+    const { include_frontend, include_user, include_admin } = options
+    onClose(generation, { include_frontend, include_user, include_admin })
+  }
 
   useLayoutEffect(() => {
     const dialog = modal.current!
@@ -132,7 +139,8 @@ export default function ProjectDialog({ screens, resume, onClose }: {
 
   function validate() {
     const issue = stage === 1 && (combinationError(options) || screenError(project.screen)
-      || (Object.values(project.screens ?? {}).some(screen => !validScreen(screen)) && '역할별 페이지와 메뉴 설정을 확인하세요.'))
+      || (project.screens && (!validScreen(project.screens.user, 'user') || !validScreen(project.screens.admin, 'admin'))
+        && '역할별 페이지와 메뉴 설정을 확인하세요.'))
     if (issue) return setError(issue)
     void perform('설정 확인 중', async () => {
       // 이전 단계로 돌아간 경우 뒤쪽의 미완성 입력이 경로 확인을 가로막지 않게 한다.
@@ -171,7 +179,7 @@ export default function ProjectDialog({ screens, resume, onClose }: {
   function startNew() {
     setGeneration(null)
     setStage(0)
-    setOptions(defaults)
+    setOptions({ ...defaults, ...roles })
     manual.current = { folder_name: false, db_name: false }
     setTested('')
     setChecked('')

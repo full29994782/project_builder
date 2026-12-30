@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.ai import CHAT_PATH, ChatBodyLimit, ChatTooLarge, chat_error, router as ai_router
 from app.api.projects import job_error, router
+from app.api.xlsx import router as xlsx_router
 from app.config import LOCAL_HOSTS
 from app.services.ai import AIError
 
@@ -14,6 +15,7 @@ app = FastAPI(title="Project Builder", version="0.1.0")
 app.add_middleware(ChatBodyLimit)
 app.include_router(router, prefix="/api")
 app.include_router(ai_router, prefix="/api")
+app.include_router(xlsx_router)
 
 
 def local_request(request: Request) -> bool:

@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from app.config import GenerationError, ProjectRequest, SKELETON
+from app.config import GenerationError, ProjectRequest, Role, SKELETON
 
 DOCUMENTS = (
     "README.md", "AGENTS.md", "CLAUDE.md", "DESIGN.md", "PLAN.md",
@@ -18,6 +18,10 @@ EXCLUDED = {
     ".pytest_cache", ".ruff_cache", ".mypy_cache", ".idea", ".vscode",
 }
 TOKEN = re.compile(r"\{\{([A-Z_]+)\}\}")
+NOTICE_FILES = {
+    "backend/app/notices.py", "backend/alembic/versions/0003_notices.py",
+    "backend/tests/test_notices.py",
+}
 
 
 def render(text: str, req: ProjectRequest) -> str:
@@ -109,7 +113,7 @@ class Workspace:
         for path in self.files:
             self.check_file(path)
 
-    def copy_tree(self, name: str) -> None:
+    def copy_tree(self, name: str, *, notice_roles: set[Role] | None = None, catalog: dict | None = None) -> None:
         source = SKELETON / name
         if not source.is_dir() or is_link(source):
             raise GenerationError("스켈레톤 폴더를 확인하세요.")
@@ -126,6 +130,32 @@ class Workspace:
                 relative = path.relative_to(SKELETON).as_posix()
                 if path.is_dir():
                     copy(path)
+                elif relative in NOTICE_FILES and not notice_roles:
+                    continue
+                elif relative == "backend/alembic/versions/0004_entities.py.in":
+                    if catalog:
+                        source_text = path.read_text(encoding="utf-8")
+                        if not notice_roles:
+                            source_text = source_text.replace('down_revision = "0003"', 'down_revision = "0002"')
+                        self.write(relative.removesuffix(".in"), source_text)
+                        self.write(relative.removesuffix(".py.in") + ".json",
+                                   json.dumps(catalog, ensure_ascii=False, indent=2) + "\n")
+                elif not catalog and relative in {
+                    "backend/app/entity_tables.py", "backend/app/records.py", "backend/tests/test_records.py",
+                }:
+                    continue
+                elif relative in ("backend/app/main.py", "backend/app/models.py"):
+                    # Keep the standalone skeleton runnable with all optional features.
+                    source_text = path.read_text(encoding="utf-8")
+                    selected = {"notices", *notice_roles} if notice_roles else set()
+                    if catalog:
+                        selected.add("entities")
+                    content = re.sub(
+                        r"^# optional (notices|admin|user|entities)\n(.*?)^# end optional\n?",
+                        lambda match: match[2] if match[1] in selected else "",
+                        source_text, flags=re.MULTILINE | re.DOTALL,
+                    )
+                    self.write(relative, content.rstrip() + "\n")
                 elif relative not in (GENERATED, VITE):
                     self.write(relative, path.read_bytes())
 
@@ -136,6 +166,11 @@ class Workspace:
         if req.screens is not None:
             roles = {name for name, enabled in (("user", req.include_user), ("admin", req.include_admin)) if enabled}
             data["screens"] = req.screens.model_dump(include=roles)
+            for role in roles:
+                definitions = getattr(req.screens, role).definitions()
+                for page in data["screens"][role]["pages"]:
+                    if page.get("entity") == "notices" or page.get("entity") in definitions:
+                        page["source"] = "db"
         self.write(GENERATED, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
     def templates(self, req: ProjectRequest, *, frontend: bool) -> None:

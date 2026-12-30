@@ -1,6 +1,6 @@
 export type Session = { token: string, id: number, changeRequired: boolean }
 
-const unavailable = '인증 서버를 사용할 수 없습니다. README.md에서 API 프록시 주소, 서버 설정과 DB 마이그레이션 절차를 확인하세요.'
+const unavailable = '인증 서버를 사용할 수 없습니다. DB 설정과 마이그레이션이 필요합니다. API 프록시와 서버 설정도 확인하세요.'
 const denied = '관리자 권한이 없습니다. 관리자 계정으로 로그인하세요.'
 const expired = '로그인이 만료되었습니다. 다시 로그인하세요.'
 

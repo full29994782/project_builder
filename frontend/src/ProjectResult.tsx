@@ -2,8 +2,16 @@ import { Fragment } from 'react'
 import { currentPage, pageName } from './editor'
 import { CircleCheck, CircleX, FolderOpen } from 'lucide-react'
 import { adminSetup, destination, states, type Job, type Project } from './projects'
+import type { Block } from './PageContent'
+
+function hasWorkbook(blocks: Block[]): boolean {
+  return blocks.some(block => block.type === 'xlsx' || hasWorkbook(block.children ?? []))
+}
 
 export function Review({ project: p }: { project: Project }) {
+  const screens = Object.values(p.screens ?? {})
+  const usesDb = screens.some(screen => screen.entities?.length
+    || screen.pages.some(page => page.kind === 'manage' && page.entity === 'notices'))
   const roles = [p.include_user && '사용자 /', p.include_admin && '로그인 /login · 관리자 /admin'].filter(Boolean)
   const options = [
     p.create_env && '로컬 .env', p.install_dependencies && '의존성 설치', p.init_git && 'Git 초기화',
@@ -26,6 +34,11 @@ export function Review({ project: p }: { project: Project }) {
                   {screen.pages.length}페이지 · 시작 화면 {pageName(currentPage(screen))}<br />
                   메뉴 {screen.collapsed ? '접힘' : '펼침'}<br />
                   {screen.pages.map(page => page.menuLabel.trim() || pageName(page)).join(' · ')}<br />
+                  {screen.pages.map(page => page.path && <div key={page.id}>
+                    {page.path} · {page.kind !== 'manage' ? pageName(page)
+                      : page.entity === 'notices' ? '공지 API와 DB 사용'
+                      : screen.entities?.some(item => item.name === page.entity) ? 'API와 DB 사용' : '샘플 데이터'}
+                  </div>)}
                   {screen.showGreeting ? '인사말 “' + screen.greeting + '”' : '인사말 숨김'} · 프로필 {screen.showProfile ? '표시' : '숨김'} · 빈 화면 안내 {screen.showEmpty ? '표시' : '숨김'}
                 </dd>
               </Fragment>
@@ -39,7 +52,11 @@ export function Review({ project: p }: { project: Project }) {
         <dt>기본 파일</dt><dd>문서 7개 · .env.example</dd>
         <dt>추가 옵션</dt><dd>{options.join(' · ') || '없음'}</dd>
       </dl>
-      <p className="hint">확정하면 새 폴더를 만들고 선택한 작업을 실행합니다. AI 대화 기록과 초안은 포함되지 않습니다.</p>
+      <p className="hint">샘플 데이터와 입력값, 파일, AI 대화 기록과 초안은 생성물에 포함되지 않습니다.</p>
+      {usesDb && (!p.include_backend || !p.run_migrations)
+        && <p className="hint">실제 조회와 저장에는 API 연결, DB 설정과 마이그레이션이 필요합니다.</p>}
+      {!p.include_backend && screens.some(s => s.pages.some(page => hasWorkbook(page.blocks)))
+        && <p className="hint">엑셀 미리보기를 사용하려면 미리보기 API가 있는 서버를 연결하세요.</p>}
       {p.create_env && p.db_password && <p className="hint">새 프로젝트의 backend/.env에 비밀번호가 포함됩니다. 이 파일을 공유하지 마세요.</p>}
     </>
   )

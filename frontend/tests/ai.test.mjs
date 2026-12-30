@@ -2,9 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   addReport, fields, readModel, readTokens, requestChat, requestModels, validScreen, requestProposal, saveModel, saveTokens,
-  selectFields, suggestFields,
+  selectFields, suggestFields, StaleConfirmationError,
 } from '../src/ai.ts'
-import { applyTurn, initialSettings, manualEdit, newSession, undoTurn } from '../src/editor.ts'
+import {
+  applyTurn, askConfirmation, closeConfirmation, initialSettings, lastChange, manualEdit, newSession, undoTurn,
+} from '../src/editor.ts'
 
 test('변경할 항목을 추천하고 사용자가 선택한 화면 값만 추린다', () => {
   assert.deepEqual(suggestFields('제목만 바꿔줘'), ['title'])
@@ -290,4 +292,100 @@ test('역할별 묶음 되돌리기는 페이지 순서와 연결, 직전 대화
   assert.equal(undone.screen.collapsed, true)
   assert.equal(undoTurn(undone), undone)
   assert.deepEqual(admin, newSession())
+})
+
+const prompt = {
+  id: 'first', request: '모의:안내확인',
+  question: '실제 엑셀 업로드 기능 대신 업로드 방법과 엑셀 양식 예시를 안내하는 페이지를 만들어 드릴까요?',
+  proposal: '업로드 방법과 엑셀 양식 예시를 담은 안내 페이지 추가',
+  role: 'user', pageId: 'home', screenHash: 'mock',
+}
+
+test('질문과 재질문은 시간순으로 남고 초안·대기와 마지막 적용 내역은 독립적이다', () => {
+  const initial = newSession()
+  const first = askConfirmation({ ...initial, draft: '새 초안' }, prompt.request, prompt, [])
+  assert.equal(first.draft, '새 초안')
+  assert.equal(first.undo, null)
+  assert.equal(lastChange(first), null)
+  const next = { ...prompt, id: 'next', question: '예시만 넣을까요?' }
+  const follow = askConfirmation({ ...first, draft: '' }, '방법은 빼줘', next, [])
+  assert.deepEqual(follow.turns.map(turn => [turn.request, turn.question]), [
+    [prompt.request, prompt.question], ['방법은 빼줘', next.question],
+  ])
+  assert.equal(follow.confirmation.pending, next)
+  assert.equal(first.confirmation.pending, prompt)
+  const refused = closeConfirmation(follow, '화면을 변경하지 않았습니다.', '아니요')
+  assert.equal(refused.confirmation, undefined)
+  assert.equal(refused.screen, initial.screen)
+  assert.equal(lastChange(refused), null)
+  assert.equal(refused.turns.at(-1).request, '아니요')
+  assert.equal(closeConfirmation(refused, '취소'), refused)
+
+  const applied = applyTurn(follow, exampleScreen(), { request: prompt.request, answer: '네', summary: '예시 추가' })
+  assert.equal(applied.confirmation, undefined)
+  const later = askConfirmation(applied, '다른 요청', { ...prompt, request: '다른 요청', pageId: 'news' }, [])
+  assert.equal(lastChange(later).request, prompt.request)
+  const undone = undoTurn(later)
+  assert.equal(undone.screen, initial.screen)
+  assert.equal(undone.confirmation, undefined)
+  assert.equal(lastChange(undone), null)
+  assert.deepEqual(undone.turns.map(turn => turn.request).filter(Boolean), [prompt.request, '방법은 빼줘', '네', '다른 요청'])
+})
+
+test('답변에만 서버의 확인 원본과 활성 ID를 전송하며 이전 요청·요약에 단독 답변을 넣지 않는다', async t => {
+  const screens = { user: newSession().screen, admin: newSession().screen }
+  const base = { role: 'user', screen: screens.user, summary: '확인', applied: [], deferred: [] }
+  const pending = { ...prompt, id: 'second', question: '양식만 넣을까요?' }
+  let response = { ...base, status: 'needs_confirmation', question: pending.question, pending }
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    calls.push(JSON.parse(init.body))
+    return Response.json(response)
+  })
+  const previous = { request: prompt.request, answer: '예', summary: '안내 추가' }
+  const send = (request, answer) => requestChat('user', screens, request, previous, null,
+    new AbortController().signal, () => {}, undefined, answer)
+  const answer = { pending: prompt, activeId: prompt.id }
+  const result = await send('방법은 빼줘', answer)
+  assert.deepEqual(result.pending, pending)
+  assert.deepEqual(calls[0], {
+    role: 'user', request: '방법은 빼줘', screens, previous: null, include_admin: true, include_user: true,
+    pending: prompt, active_confirmation_id: prompt.id,
+  })
+  response = { ...base, status: 'unchanged', question: null, summary: '화면을 변경하지 않았습니다.' }
+  assert.equal((await send('아니요', { pending, activeId: pending.id })).status, 'unchanged')
+  await assert.rejects(send('새 요청'), /형식/)
+  assert.deepEqual(calls[2], {
+    role: 'user', request: '새 요청', screens, include_admin: true, include_user: true,
+    previous: { request: prompt.request, summary: '안내 추가' },
+  })
+})
+
+test('확인 응답 형식과 활성 질문을 검사하고 409 만료와 재시도 가능한 오류를 구분한다', async t => {
+  const screens = { user: newSession().screen, admin: newSession().screen }
+  const next = { ...prompt, id: 'second' }
+  const response = {
+    role: 'user', screen: screens.user, status: 'needs_confirmation', summary: '확인', question: prompt.question,
+    applied: [], deferred: [], pending: next,
+  }
+  const fetch = t.mock.method(globalThis, 'fetch')
+  const send = (activeId = prompt.id) => requestChat('user', screens, '네', null, null,
+    new AbortController().signal, () => {}, undefined, { pending: prompt, activeId })
+  await assert.rejects(send('other'), StaleConfirmationError)
+  assert.equal(fetch.mock.callCount(), 0)
+  for (const invalid of [
+    { pending: undefined }, { pending: prompt }, { pending: { ...next, proposal: ' ' } },
+    { pending: { ...next, request: '다른 요청' } }, { pending: { ...next, question: '다른 질문' } },
+    { pending: { ...next, pageId: 'other' } }, { pending: { ...next, role: 'admin' } },
+    { pending: { ...next, extra: '허용 안 됨' } }, { pending: { ...next, screenHash: '' } },
+    { role: 'admin', status: 'applied', applied: ['화면 추가'], question: null, pending: undefined },
+    { status: 'unchanged', question: null, applied: ['잘못된 변경'], pending: undefined },
+  ]) {
+    fetch.mock.mockImplementation(async () => Response.json({ ...response, ...invalid }))
+    await assert.rejects(send(), /형식/)
+  }
+  fetch.mock.mockImplementation(async () => Response.json({ code: 'busy' }, { status: 409 }))
+  await assert.rejects(send(), /잠시/)
+  fetch.mock.mockImplementation(async () => Response.json({ code: 'stale_confirmation' }, { status: 409 }))
+  await assert.rejects(send(), StaleConfirmationError)
 })

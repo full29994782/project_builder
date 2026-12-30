@@ -83,7 +83,7 @@ def verify(client: httpx.Client, parent: str) -> None:
         assert failed["steps"][1]["status"] == "failed"
         connect.side_effect = None
         connection.execute.return_value.fetchone.side_effect = [
-            None, (72,), (72,), (72,), ("alembic_version", "users"), (True,),
+            None, (72,), (72,), (72,), ("alembic_version", "users", True), (True,),
         ]
         connection.execute.return_value.fetchall.return_value = [("0002",)]
         with patch("app.services.project_generator.run_command") as command:

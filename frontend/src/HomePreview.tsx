@@ -1,4 +1,6 @@
-import type { CSSProperties } from 'react'
+import { useMemo, type CSSProperties } from 'react'
+import RecordPage from '../../skeleton/frontend/src/RecordPage'
+import type { createSamples } from './samples'
 import PageContent from './PageContent'
 import { Box, FileText, House, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { currentPage, pageName, roles, type Role, type Screen } from './editor'
@@ -14,13 +16,21 @@ type Props = {
   onOpenMenu: (button: HTMLButtonElement) => void
   onCloseMenu: () => void
   onCollapse: () => void
+  samples: ReturnType<typeof createSamples>
+  onInteract: () => void
 }
 
-export default function HomePreview({ role, settings, drawer, drawerProps, onNavigate, onOpenMenu, onCloseMenu, onCollapse }: Props) {
+export default function HomePreview({ role, settings, drawer, drawerProps, onNavigate, onOpenMenu, onCloseMenu, onCollapse, samples, onInteract }: Props) {
   const open = !!drawerProps
   const { pages, collapsed, showProfile, showGreeting, greeting, showEmpty } = settings
   const { color, initial, label } = roles[role]
   const page = currentPage(settings)
+  const entity = settings.entities?.find(item => page.kind === 'manage' && item.name === page.entity)
+  const source = useMemo(() => {
+    if (page.kind !== 'manage') return
+    if (page.entity === 'notices') return samples.notices(page)
+    return entity ? samples.forEntity(entity)(page) : samples.partners(page)
+  }, [samples, page, entity])
   const greet = page.id === 'home' && showGreeting
   const toggle = drawer ? '메뉴 열기' : collapsed ? '사이드바 펼치기' : '사이드바 접기'
 
@@ -63,8 +73,13 @@ export default function HomePreview({ role, settings, drawer, drawerProps, onNav
         <div key={role + ':' + page.id} className="home-body" role="region" aria-label={pageName(page) + ' 본문'}
           tabIndex={greet || showEmpty || page.blocks.length ? 0 : undefined}>
           {greet && <h2>{greeting} <span>{label}님!</span></h2>}
-          <PageContent page={page} pages={pages} onNavigate={onNavigate} />
-          {showEmpty && !page.blocks.length && (
+          {page.kind === 'manage' && source ? (
+            <div onClickCapture={onInteract} onChangeCapture={onInteract}>
+              <RecordPage key={JSON.stringify([page.fields, page.form])} view={page} entity={entity} source={source} />
+            </div>
+          ) : <PageContent page={page} pages={pages} onNavigate={onNavigate} entities={settings.entities}
+                runtime={{ samples: samples.forEntity }} />}
+          {showEmpty && !page.kind && !page.blocks.length && (
             <div className="empty-home">
               <img src="/empty.svg" alt="" />
               <h3>아직 콘텐츠가 없어요</h3>

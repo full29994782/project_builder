@@ -62,13 +62,26 @@ def verify(req: ProjectRequest, oid: int, *, migrated: bool) -> None:
         if _oid(conn, req.db_name) != oid:
             raise GenerationError("작업에서 만든 DB가 바뀌었습니다. 중단합니다.")
         if migrated:
+            notices = bool(req.notice_roles())
+            catalog = req.entity_catalog()
+            head = "0004" if catalog else "0003" if notices else "0002"
+            if catalog:
+                existing = conn.execute(
+                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+                ).fetchall()
+                required = {"users", "alembic_version", *catalog}
+                if notices:
+                    required.add("notices")
+                if {row[0] for row in existing} != required:
+                    raise GenerationError("선택한 엔티티 테이블과 DB가 일치하지 않습니다.")
             tables = conn.execute(
-                "SELECT to_regclass('public.alembic_version'), to_regclass('public.users')"
+                "SELECT to_regclass('public.alembic_version'), to_regclass('public.users'), "
+                "(to_regclass('public.notices') IS NOT NULL) = %s", (notices,),
             ).fetchone()
-            if not all(tables) or conn.execute(
+            if not tables or not all(tables) or conn.execute(
                 "SELECT version_num FROM public.alembic_version"
-            ).fetchall() != [("0002",)]:
-                raise GenerationError("users 테이블 또는 Alembic 버전 확인에 실패했습니다.")
+            ).fetchall() != [(head,)]:
+                raise GenerationError("선택한 테이블 또는 Alembic 버전 확인에 실패했습니다.")
             # Return just the format check, never a credential or its hash.
             admin = conn.execute(
                 "SELECT password ~ %s FROM public.users WHERE username = 'admin' AND role = 'admin' AND is_active",

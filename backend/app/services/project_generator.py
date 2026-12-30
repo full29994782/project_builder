@@ -157,7 +157,7 @@ class Job:
         elif name == "스켈레톤 복사":
             ws.write(".gitignore", (SKELETON / ".gitignore").read_bytes())
             if req.include_backend:
-                ws.copy_tree("backend")
+                ws.copy_tree("backend", notice_roles=req.notice_roles(), catalog=req.entity_catalog())
         elif name == "프론트엔드 복사":
             if not req.include_frontend:
                 return disabled

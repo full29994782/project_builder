@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from copy import deepcopy
 from pathlib import Path
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import patch
@@ -14,7 +15,7 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 from sqlalchemy.engine import make_url
 
-from app.config import GenerationError, ProjectRequest
+from app.config import GenerationError, ProjectRequest, management_page
 from app.main import app
 from app.services import database_creator as db, project_generator as jobs
 from app.services.env_generator import database_url, environment_files
@@ -185,6 +186,76 @@ class GenerationTests(TestCase):
                 self.assertNotIn(b"openai", data, path.name)
                 self.assertNotIn(b"/api/ai/", data, path.name)
 
+    def test_only_selected_notice_screens_enable_storage_and_matching_routes(self):
+        screens = {
+            role: {**SCREEN, "pages": [*SCREEN["pages"], management_page(role, "notices").model_dump()]}
+            for role in ("admin", "user")
+        }
+        screens["admin"]["pages"].append(management_page("admin", "partners").model_dump())
+        for name, roles in (("both", {"admin", "user"}), ("public", {"user"}), ("manage", {"admin"}),
+                            ("partners", set()), ("static", set())):
+            selected = deepcopy(screens)
+            if name == "partners":
+                selected["admin"]["pages"].pop(1)
+            if name == "static":
+                selected = {"admin": EDIT, "user": SCREEN}
+            req = self.request(folder_name=name, create_db=False, create_env=False, screens=selected,
+                               include_admin=name != "public", include_user=name not in ("partners", "manage"))
+            with patch("app.services.ai.settings", side_effect=AssertionError), patch.object(psycopg, "connect") as db:
+                state = self.wait(jobs.start(req))
+                self.assertEqual(state["status"], "succeeded", state)
+                db.assert_not_called()
+            root = self.parent / name
+            backend = root / "backend"
+            saved = json.loads((root / "frontend/src/generated.json").read_text(encoding="utf-8"))
+            for role, screen in saved["screens"].items():
+                for page in screen["pages"]:
+                    if page.get("entity") == "notices":
+                        self.assertEqual(page["source"], "db")
+                        self.assertIn(role, roles)
+                    elif page.get("entity") == "partners":
+                        self.assertEqual(page["source"], "sample")
+            main = (backend / "app/main.py").read_text(encoding="utf-8")
+            model = (backend / "app/models.py").read_text(encoding="utf-8")
+            self.assertEqual("class Notice(" in model, bool(roles))
+            self.assertEqual("include_router(notices.admin)" in main, "admin" in roles)
+            self.assertEqual("include_router(notices.public)" in main, "user" in roles)
+            for relative in ("alembic/versions/0003_notices.py", "app/notices.py", "tests/test_notices.py"):
+                self.assertEqual((backend / relative).is_file(), bool(roles))
+            for path in root.rglob("*"):
+                if path.is_file():
+                    content = path.read_bytes().lower()
+                    self.assertFalse(any(k in content for k in (b"openai", b"/api/ai/", b"gpt-", b"previous\":")),
+                                     path.name)
+
+    def test_entity_snapshot_routes_and_single_revision_parent(self):
+        from app.config import PARTNERS
+
+        page = management_page("admin", "partners").model_dump()
+        for notices in (False, True):
+            screens = {"user": SCREEN, "admin": {**SCREEN, "pages": [*SCREEN["pages"], page],
+                                                   "entities": [PARTNERS.model_dump()]}}
+            if notices:
+                screens["admin"]["pages"].append(management_page("admin", "notices").model_dump())
+            req = self.request(folder_name="snapshot" + str(notices), screens=screens, create_db=False, create_env=False)
+            state = self.wait(jobs.start(req))
+            self.assertEqual(state["status"], "succeeded", state)
+            root = self.parent / req.folder_name
+            versions = root / "backend/alembic/versions"
+            snapshot = json.loads((versions / "0004_entities.json").read_text(encoding="utf-8"))
+            self.assertEqual(snapshot, req.entity_catalog())
+            self.assertNotIn("user", snapshot["partners"])
+            revision = (versions / "0004_entities.py").read_text(encoding="utf-8")
+            self.assertIn('down_revision = "0003"' if notices else 'down_revision = "0002"', revision)
+            self.assertNotIn("거래처명", revision)
+            saved = json.loads((root / "frontend/src/generated.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["screens"]["admin"]["pages"][1]["source"], "db")
+            self.assertEqual(page["source"], "sample")
+        req = self.request(folder_name="excluded", screens=screens, include_admin=False,
+                           create_db=False, create_env=False)
+        self.assertEqual(self.wait(jobs.start(req))["status"], "succeeded")
+        self.assertFalse((self.parent / req.folder_name / "backend/alembic/versions/0004_entities.py").exists())
+
     def test_failed_migration_log_and_resume(self):
         req = self.request(include_frontend=False)
         failure = subprocess.CalledProcessError(
@@ -266,12 +337,12 @@ class GenerationTests(TestCase):
         with patch.object(psycopg, "connect") as connect:
             query = connect.return_value.__enter__.return_value.execute.return_value
             query.fetchall.return_value = [("0001",)]
-            query.fetchone.side_effect = [(71,), ("alembic_version", "users")]
+            query.fetchone.side_effect = [(71,), ("alembic_version", "users", True)]
             with self.assertRaisesRegex(GenerationError, "Alembic"):
                 db.verify(self.request(), 71, migrated=True)
             query.fetchall.return_value = [("0002",)]
             for row in (None, (False,), (True,)):
-                query.fetchone.side_effect = [(71,), ("alembic_version", "users"), row]
+                query.fetchone.side_effect = [(71,), ("alembic_version", "users", True), row]
                 if row == (True,):
                     db.verify(self.request(), 71, migrated=True)
                 else:

@@ -1,4 +1,39 @@
-import { screenError, type Role, type Screen, type Settings, type Turn } from './editor.ts'
+import { screenError, type Role, type Screen, type Screens, type Settings, type Turn, type Deferred, type Pending } from './editor.ts'
+import type { Block } from './PageContent'
+import type { RecordView, Entity, Field as InputField } from '../../skeleton/frontend/src/records'
+
+export function chatExamples(role: Role, { pages, activePageId }: Screen) {
+  const page = pages.find(item => item.id === activePageId)
+  const area = page?.blocks.find(block => block.field?.type === 'textarea')
+  if (area) {
+    const edits = [
+      ...(area.style?.height === 240 ? [] : ['높이를 240px로 바꿔줘']),
+      ...(area.style?.background?.toUpperCase() === '#EAF2FF' ? [] : ['배경색을 #EAF2FF로 바꿔줘']),
+      ...(role === 'admin' ? ['입력한 내용을 저장할 수 있게 해줘'] : []),
+    ]
+    if (edits.length) return edits
+  }
+  const hasNotices = pages.some(page => page.kind === 'manage' && page.entity === 'notices')
+  if (role === 'admin') {
+    const examples = [hasNotices
+      ? '공지 관리에 제목 검색과 게시 상태 필터를 넣어줘'
+      : '관리자 화면에서는 공지를 관리할 수 있어야해']
+    if (!pages.some(page => page.kind === 'manage' && page.entity === 'partners')) {
+      examples.push('거래처 관리 화면 만들어줘')
+    }
+    return examples
+  }
+
+  const examples = []
+  if (!hasNotices) examples.push('게시된 공지사항 목록과 상세 화면을 만들어줘')
+  examples.push('홈에 이용 안내 목록을 추가해줘')
+  // A static notice page is also a valid button destination, but cannot provide admin filters.
+  if (hasNotices || pages.some(page => page.id !== 'home' && !page.kind
+    && (page.title.trim() === '공지사항' || page.menuLabel.trim() === '공지사항'))) {
+    examples.push('공지사항으로 이동하는 버튼을 만들어줘')
+  }
+  return examples
+}
 
 export const labels = {
   title: '페이지 이름',
@@ -39,6 +74,7 @@ export function selectFields(settings: Settings, selected: Field[]): Partial<Set
 }
 
 const errors: Record<string, string> = {
+  stale_confirmation: '이 확인 질문은 만료되었습니다. 현재 화면을 확인하고 새 요청을 보내세요.',
   too_large: '화면과 직전 대화를 포함한 요청 본문이 서버의 8 MiB 한도를 넘었습니다.',
   invalid_request: '요청 내용, 역할, 화면과 이전 대화 형식을 확인하세요.',
   no_key: '서버에 OpenAI API 키가 설정되지 않았습니다. 속성은 직접 편집할 수 있습니다.',
@@ -51,7 +87,7 @@ const errors: Record<string, string> = {
   refused: 'AI가 요청을 거절했습니다. 변경할 항목을 다르게 설명해 보세요.',
   incomplete: 'AI 응답이 끝까지 도착하지 않았습니다. 요청을 짧게 나누어 보세요.',
   invalid: '응답의 형식이나 편집 범위가 올바르지 않습니다. 화면을 변경하지 않았습니다.',
-  unsupported: '요청 전체를 처리할 수 없습니다. 홈 설정, 페이지와 메뉴, 문구·목록·표·내부 이동 버튼만 지원합니다.',
+  unsupported: '해당 동작을 처리할 수 없습니다. 편집할 역할과 필요한 화면을 구분해 다시 요청하세요.',
   context_length_exceeded: '모델이 처리할 수 있는 입력 한도를 넘었습니다. 현재 화면과 요청 크기를 확인하세요.',
   provider: 'OpenAI 요청에 실패했습니다. 서버의 모델 설정과 연결 상태를 확인하세요.',
   models_invalid: '모델 목록을 읽지 못했습니다. AI 설정에서 다시 조회하세요.',
@@ -151,7 +187,8 @@ export function saveTokens({ latest, total }: TokenSummary) {
 }
 
 async function requestAI(path: string, signal: AbortSignal, body?: string) {
-  const timeout = AbortSignal.timeout(path === '/api/ai/chat' ? 200000 : body ? 38000 : 12000)
+  // Chat may require one server-side repair (two 180s attempts plus model lookup).
+  const timeout = AbortSignal.timeout(path === '/api/ai/chat' ? 380000 : body ? 38000 : 12000)
   const response = await fetch(path, {
     ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body } : { method: 'GET' }),
     signal: AbortSignal.any([signal, timeout]), cache: 'no-store', redirect: 'error',
@@ -162,7 +199,7 @@ async function requestAI(path: string, signal: AbortSignal, body?: string) {
   if (timeout.aborted) throw new Error(errors.timeout)
   const error = response.ok ? null : errorMessage(result?.code) ?? (response.status === 422
     ? '요청 길이와 화면 설정, AI 설정의 모델을 확인하세요.' : '로컬 API에서 요청을 처리하지 못했습니다.')
-  return { result, error }
+  return { result, error, status: response.status }
 }
 
 export type ModelSettings = { defaultModel: string | null, models: string[] | null, error: string }
@@ -223,61 +260,298 @@ function uniqueId(id: unknown, ids: Set<string>) {
   return true
 }
 
-export function validScreen(value: unknown): value is Screen {
-  if (!exact(value, [...fields, 'activePageId', 'pages'])) return false
-  const screen = value as Screen
-  if (screenError(screen) || !Array.isArray(screen.pages)) return false
-  const pages = new Set<string>()
-  for (const page of screen.pages) {
-    if (!exact(page, ['id', 'title', 'menuLabel', 'blocks']) || !uniqueId(page.id, pages)
-      || /^\s*(?:[a-zA-Z][\p{L}\p{N}_+.-]*:|[/\\]{2})/u.test(page.id)
-      || typeof page.title !== 'string' || typeof page.menuLabel !== 'string' || !Array.isArray(page.blocks)
-      || (page.id === 'home' && page.title !== screen.title)) return false
-  }
-  if (!pages.has('home') || !pages.has(screen.activePageId)) return false
-  const blocks = new Set<string>()
-  for (const page of screen.pages) {
-    for (const block of page.blocks) {
-      if (!exact(block, ['id', 'type', 'text', 'items', 'columns', 'rows', 'targetPageId'])
-        || !uniqueId(block.id, blocks)) return false
-      const { type, text, items, columns, rows, targetPageId } = block
-      if (!['text', 'list', 'table', 'button'].includes(type) || typeof text !== 'string'
-        || !strings(items) || !strings(columns) || !Array.isArray(rows)
-        || (type !== 'list' && items.length) || (type !== 'table' && (columns.length || rows.length))
-        || (type === 'table' && !columns.length)
-        || rows.some(row => !strings(row) || row.length !== columns.length)
-        || (targetPageId !== '' && (type !== 'button' || !pages.has(targetPageId)))) return false
-    }
-  }
-  return true
+const pageKeys = ['id', 'title', 'menuLabel', 'blocks']
+const managementKeys = [...pageKeys, 'kind', 'entity', 'path', 'source', 'fields', 'search',
+  'columns', 'form', 'actions', 'transitions']
+
+function subset(input: unknown, allowed: string[]) {
+  return strings(input) && new Set(input).size === input.length && input.every(name => allowed.includes(name))
 }
 
+function validManagement(page: RecordView, role: Role, entity?: Entity) {
+  const admin = role === 'admin'
+  const notices = page.entity === 'notices'
+  const canWrite = entity?.permissions[role].write ?? admin
+  if ((!notices && !(entity ? entity.permissions[role].read : admin && page.entity === 'partners')) || page.source !== 'sample'
+    || page.path !== (admin ? '/admin/' : '/') + page.entity) return false
+  const id = ['id', 'ID', 'number', false]
+  const updated = ['updated_at', '최종 수정일', 'datetime', false]
+  const fields = notices ? [
+    id, ['title', '제목', 'text', true], ['body', '본문', 'textarea', true], ['status', '상태', 'status', false],
+    ['created_at', '생성일', 'datetime', false], updated, ['published_at', '게시일', 'datetime', false],
+  ] : [id, ...(entity?.fields.map(f => [f.name, f.label, f.type, f.required])
+    ?? [['name', '거래처명', 'text', true], ['contact', '연락처', 'text', false]]), updated]
+  const form = notices ? ['title', 'body'] : entity?.fields.map(f => f.name) ?? ['name', 'contact']
+  const columns = notices ? admin ? ['title', 'status', 'updated_at'] : ['title', 'published_at'] : [...form, 'updated_at']
+  const actions = canWrite ? ['create', 'update', 'delete', ...(notices ? ['publish', 'unpublish'] : [])] : []
+  if (!Array.isArray(page.fields) || page.fields.length !== fields.length
+    || !page.fields.every((field, i) => exact(field, ['name', 'label', 'type', 'required'])
+      && [field.name, field.label, field.type, field.required].every((value, j) => value === fields[i][j]))
+    || !exact(page.search, ['fields', 'status', 'resetPosition'])
+    || page.search.status !== (admin && notices)
+    || !(page.search.resetPosition === 'end' || (page.search.status && page.search.resetPosition === 'afterStatus'))
+    || !subset(page.search.fields, form) || !page.search.fields.length
+    || !subset(page.columns, columns) || !page.columns.length
+    || JSON.stringify(page.form) !== JSON.stringify(canWrite ? form : [])
+    || !subset(page.actions, actions)) return false
+  const transitions = [
+    ['draft', 'publish', 'published'], ['published', 'unpublish', 'unpublished'], ['unpublished', 'publish', 'published'],
+  ].filter(([, action]) => page.actions.some(name => name === action))
+  return Array.isArray(page.transitions) && page.transitions.length === transitions.length
+    && page.transitions.every((step, i) => exact(step, ['from', 'action', 'to'])
+      && [step.from, step.action, step.to].every((name, j) => name === transitions[i][j]))
+}
+
+const reservedPaths = new Set(['admin', 'login', 'logout', 'api', 'auth', 'health', 'docs', 'redoc', 'home', 'ping', 'import'])
+const reservedNames = new Set([...reservedPaths,
+  'id', 'created_at', 'updated_at', 'published_at', 'users', 'alembic_version', 'metadata', 'registry',
+  'constructor', 'prototype', 'password', 'token', 'secret', 'information_schema', 'keys', 'values', 'items',
+  'select', 'insert', 'update', 'delete', 'drop', 'alter', 'create', 'truncate', 'table', 'database',
+  'oid', 'xmin', 'xmax', 'cmin', 'cmax', 'ctid', 'tableoid',
+])
+
+function identifier(name: unknown): name is string {
+  return typeof name === 'string' && /^[a-z][a-z0-9_]{0,39}$/.test(name)
+    && !reservedNames.has(name) && !name.startsWith('pg_')
+}
+
+function label(value: unknown) {
+  return nonempty(value) && [...value].length <= 120
+}
+
+function shape(value: unknown, required: string[], optional: string[]) {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+    && required.every(key => Object.hasOwn(value, key))
+    && Object.entries(value).every(([key, item]) => required.includes(key) || (optional.includes(key) && item != null))
+}
+
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false
+  return Object.keys(a).length === Object.keys(b).length
+    && Object.entries(a).every(([key, value]) => Object.hasOwn(b, key) && same(value, (b as Record<string, unknown>)[key]))
+}
+
+function validField(field: InputField, standalone = false) {
+  if (!shape(field, ['name', 'label', 'type', 'required'], ['unique', 'maxLength', 'min', 'max', 'options', 'placeholder'])
+    || !identifier(field.name) || !label(field.label) || typeof field.required !== 'boolean'
+    || (field.placeholder !== undefined && !label(field.placeholder))
+    || (field.unique !== undefined && typeof field.unique !== 'boolean')) return false
+  const { type, min, max, maxLength, options } = field
+  if (maxLength !== undefined && (!['text', 'textarea'].includes(type)
+    || !Number.isInteger(maxLength) || maxLength < 1 || maxLength > 10000)) return false
+  if ((min !== undefined || max !== undefined) && (type !== 'number'
+    || [min, max].some(n => n !== undefined && !Number.isFinite(n)) || (min ?? -Infinity) > (max ?? Infinity))) return false
+  if (type === 'select') return strings(options) && options.length > 0 && options.length <= 100
+    && new Set(options).size === options.length && options.every(item => label(item) && item === item.trim())
+  return options === undefined && (['text', 'textarea', 'number', 'date', 'checkbox'].includes(type)
+    || (standalone && type === 'file'))
+}
+
+function validFields(input: InputField[] | undefined) {
+  return Array.isArray(input) && input.length > 0 && input.length <= 50 && input.every(field => validField(field))
+    && new Set(input.map(field => field.name)).size === input.length
+}
+
+function validEntity(entity: Entity) {
+  if (!exact(entity, ['name', 'label', 'path', 'fields', 'permissions']) || !identifier(entity.name)
+    || !label(entity.label) || entity.path !== '/' + entity.name || !validFields(entity.fields)
+    || entity.fields.some(f => f.unique && ['text', 'textarea'].includes(f.type) && (f.maxLength ?? Infinity) > 500)
+    || !exact(entity.permissions, ['user', 'admin'])) return false
+  const { user, admin } = entity.permissions
+  if (![user, admin].every(p => exact(p, ['read', 'write']) && typeof p.read === 'boolean' && typeof p.write === 'boolean')
+    || user.write || (admin.write && !admin.read)) return false
+  return entity.name !== 'notices' || (entity.label === '공지' && user.read && admin.write && same(entity.fields, [
+    { name: 'title', label: '제목', type: 'text', required: true },
+    { name: 'body', label: '본문', type: 'textarea', required: true },
+  ]))
+}
+
+function validStyle(style: Block['style']) {
+  if (!style || typeof style !== 'object' || Array.isArray(style)) return false
+  const ranges: Record<string, [number, number]> = { width: [1, 100], height: [24, 1200], fontSize: [10, 96], radius: [0, 64] }
+  return Object.entries(style).every(([key, value]) => {
+    if (Object.hasOwn(ranges, key)) return typeof value === 'number' && value >= ranges[key][0] && value <= ranges[key][1]
+    if (typeof value !== 'string') return false
+    if (key === 'color' || key === 'background') return /^#[0-9a-fA-F]{6}$/.test(value)
+    if (key === 'tone') return ['default', 'muted', 'primary', 'danger'].includes(value)
+    if (key === 'gap') return ['sm', 'md', 'lg'].includes(value)
+    return key === 'align' && ['start', 'center', 'end'].includes(value)
+  })
+}
+
+const blockKeys = ['id', 'type', 'text', 'items', 'columns', 'rows', 'targetPageId']
+const extras: Record<Block['type'], string[]> = {
+  text: [], list: [], table: [], button: ['action'], input: ['field'], form: ['fields', 'action'],
+  layout: ['layout', 'children'], xlsx: ['entity', 'mapping'],
+}
+
+function validBlocks(screen: Screen, role: Role, pages: Set<string>, entities: Map<string, Entity>, used: Set<string>) {
+  const ids = new Set<string>()
+  const mapped = new Set<string>()
+  for (const page of screen.pages) {
+    const local = new Map<string, Block>()
+    function visit(block: Block, depth: number): boolean {
+      if (depth > 8 || typeof block?.type !== 'string' || !Object.hasOwn(extras, block.type)
+        || !shape(block, blockKeys, ['style', ...extras[block.type]]) || !uniqueId(block.id, ids)
+        || (block.style !== undefined && !validStyle(block.style))) return false
+      local.set(block.id, block)
+      const { type, text, items, columns, rows, targetPageId, action, layout, children, mapping, entity } = block
+      if (typeof text !== 'string' || !strings(items) || !strings(columns) || !Array.isArray(rows)
+        || (type !== 'list' && items.length) || (type !== 'table' && (columns.length || rows.length))
+        || (type === 'table' && !columns.length) || rows.some(row => !strings(row) || row.length !== columns.length)
+        || (targetPageId !== '' && (type !== 'button' || action || !pages.has(targetPageId)))) return false
+      if (type === 'layout') return !!layout && ['row', 'column', 'card', 'tabs', 'modal'].includes(layout)
+        && Array.isArray(children) && !!children.length && children.every(child => visit(child, depth + 1))
+      if (type === 'input') return !!block.field && validField(block.field, true)
+      if (type === 'form' && !validFields(block.fields)) return false
+      if (action !== undefined && (!exact(action, ['type', 'target']) || !nonempty(action.target)
+        || (type === 'form' ? action.type !== 'create' : !['navigate', 'submit', 'openModal'].includes(action.type)))) return false
+      if (type === 'xlsx' && (entity !== undefined || mapping !== undefined)) {
+        const spec = entity && entities.get(entity)
+        if (!spec || role !== 'admin' || entity === 'notices' || !spec.permissions.admin.write
+          || mapped.has(spec.name) || !Array.isArray(mapping) || mapping.length !== spec.fields.length
+          || !mapping.every(m => exact(m, ['column', 'field']) && label(m.column) && m.column.trim() === m.column)
+          || !subset(mapping.map(m => m.field), spec.fields.map(f => f.name))
+          || new Set(mapping.map(m => m.column)).size !== mapping.length) return false
+        mapped.add(spec.name)
+        used.add(spec.name)
+      }
+      return true
+    }
+    if (!page.blocks.every(block => visit(block, 0))) return false
+    for (const { action, fields } of local.values()) {
+      if (!action) continue
+      const { type, target } = action
+      if ((type === 'navigate' && !pages.has(target)) || (type === 'submit' && local.get(target)?.type !== 'form')
+        || (type === 'openModal' && local.get(target)?.layout !== 'modal')) return false
+      if (type === 'create') {
+        const entity = entities.get(target)
+        if (role !== 'admin' || target === 'notices' || !entity?.permissions.admin.write || !same(entity.fields, fields)) return false
+        used.add(target)
+      }
+    }
+  }
+  return [...entities.keys()].every(name => used.has(name))
+}
+
+export function validScreen(value: unknown, role?: Role): value is Screen {
+  if (!shape(value, [...fields, 'activePageId', 'pages'], ['entities'])) return false
+  const screen = value as Screen
+  if (screenError(screen) || !Array.isArray(screen.pages)) return false
+  const definitions = screen.entities ?? []
+  if (!Array.isArray(definitions) || definitions.length > 32 || !definitions.every(validEntity)) return false
+  const entities = new Map(definitions.map(entity => [entity.name, entity]))
+  if (entities.size !== definitions.length) return false
+  const pages = new Set<string>()
+  const paths = new Set<string>()
+  const used = new Set<string>()
+  const target = role ?? (screen.pages.some(page => typeof page?.path === 'string' && page.path.startsWith('/admin/')) ? 'admin' : 'user')
+  const prefix = target === 'admin' ? '/admin/' : '/'
+  for (const page of screen.pages) {
+    if (!(page?.kind === 'manage' ? exact(page, managementKeys) : shape(page, pageKeys, ['path']))
+      || !uniqueId(page.id, pages) || /^\s*(?:[a-zA-Z][\p{L}\p{N}_+.-]*:|[/\\]{2})/u.test(page.id)
+      || typeof page.title !== 'string' || typeof page.menuLabel !== 'string' || !Array.isArray(page.blocks)
+      || (page.id === 'home' && page.title !== screen.title)) return false
+    if (page.path !== undefined) {
+      if (page.id === 'home' || !uniqueId(page.path, paths) || !page.path.startsWith(prefix)) return false
+      const slug = page.path.slice(prefix.length)
+      if (!/^[a-z][a-z0-9_-]{0,39}$/.test(slug) || reservedPaths.has(slug)) return false
+    }
+    if (page.kind === 'manage' && (page.blocks.length || !uniqueId(page.entity, used)
+      || !validManagement(page, target, entities.get(page.entity)))) return false
+  }
+  return pages.has('home') && pages.has(screen.activePageId) && validBlocks(screen, target, pages, entities, used)
+}
+
+function compatible(a: Screen, b: Screen) {
+  return (a.entities ?? []).every(entity => {
+    const other = b.entities?.find(item => item.name === entity.name)
+    return !other || same(entity, other)
+  })
+}
+
+type Included = { include_admin: boolean, include_user: boolean }
+type Answer = { pending: Pending, activeId: string }
+export class StaleConfirmationError extends Error {
+  constructor() { super(errors.stale_confirmation) }
+}
+
+type ChatResult = {
+  role: Role, screen: Screen, summary: string, applied: string[], deferred: Deferred[]
+} & ({ status: 'applied' | 'partial' | 'unchanged', question: null }
+  | { status: 'needs_confirmation', question: string, pending: Pending })
+
+function nonempty(value: unknown): value is string {
+  return typeof value === 'string' && !!value.trim()
+}
+
+function validResult(result: ChatResult, included: Included, target: Screens | Screen, request: string, answer?: Answer) {
+  const { role, status, applied, deferred, question } = result
+  if (answer && role !== answer.pending.role) return false
+  if (Object.keys(result).some(key => !(status === 'needs_confirmation' && key === 'pending')
+    && !['role', 'status', 'summary', 'screen', 'applied', 'deferred', 'question',
+    'model', 'usage', 'rate_limit'].includes(key)) || (role !== 'admin' && role !== 'user') || !validScreen(result.screen, role)
+    || (!('pages' in target) && !compatible(result.screen, target[role === 'admin' ? 'user' : 'admin']))
+    || !strings(applied) || !applied.every(nonempty) || !Array.isArray(deferred)
+    || !deferred.every(entry => exact(entry, ['item', 'reason', 'next'])
+      && [entry.item, entry.reason, entry.next].every(nonempty))) return false
+  if (status === 'needs_confirmation') {
+    const { pending } = result
+    const screen = 'pages' in target ? target : target[role]
+    return !applied.length && nonempty(question)
+      && exact(pending, ['id', 'request', 'question', 'proposal', 'role', 'pageId', 'screenHash'])
+      && [pending.id, pending.proposal, pending.screenHash].every(nonempty)
+      && pending.request === (answer?.pending.request ?? request) && pending.question === question
+      && pending.role === role && pending.pageId === screen.activePageId && pending.id !== answer?.activeId
+  }
+  if (status === 'unchanged') return !!answer && !applied.length && !deferred.length && question === null
+  return included[role === 'admin' ? 'include_admin' : 'include_user'] && question === null
+    && applied.length > 0 && (status === 'applied' ? !deferred.length : status === 'partial' && deferred.length > 0)
+}
+
+type ChatArgs = [request: string, previous: Turn | null, model: string | null,
+  signal: AbortSignal, onReport: (report: TokenReport) => void, included?: Included, answer?: Answer]
+export function requestChat(role: Role, target: Screens, ...args: ChatArgs): Promise<ChatResult>
+export function requestChat(role: Role, target: Screen, ...args: ChatArgs): Promise<Pick<ChatResult, 'screen' | 'summary'>>
 export async function requestChat(
-  role: Role, screen: Screen, request: string, previous: Turn | null, model: string | null,
+  role: Role, target: Screens | Screen, request: string, previous: Turn | null, model: string | null,
   signal: AbortSignal, onReport: (report: TokenReport) => void,
-): Promise<{ screen: Screen, summary: string }> {
+  included: Included = { include_admin: true, include_user: true },
+  answer?: Answer,
+): Promise<ChatResult | Pick<ChatResult, 'screen' | 'summary'>> {
+  if (answer && answer.activeId !== answer.pending.id) throw new StaleConfirmationError()
   if (model !== null && !isModelId(model)) throw new Error(errors.model_unavailable)
-  if (!validScreen(screen)) throw new Error('현재 페이지와 메뉴, 블록 설정을 확인하세요.')
+  const legacy = 'pages' in target
+  if (legacy ? !validScreen(target, role) : !validScreen(target.admin, 'admin') || !validScreen(target.user, 'user')
+    || !compatible(target.user, target.admin)) {
+    throw new Error('현재 페이지와 메뉴, 블록 설정을 확인하세요.')
+  }
   const body = JSON.stringify({
-    role, screen, request, model: model ?? undefined,
-    previous: previous && { request: previous.request, summary: previous.summary },
+    role, request, model: model ?? undefined,
+    ...(legacy ? { screen: target } : { screens: target, include_admin: included.include_admin, include_user: included.include_user }),
+    previous: !answer && previous ? { request: previous.request, summary: previous.summary } : null,
+    ...(answer && { pending: answer.pending, active_confirmation_id: answer.activeId }),
   })
   const report: TokenReport = { latest: null, model: null, limit: null }
   try {
-    const { result, error } = await requestAI('/api/ai/chat', signal, body)
+    const { result, error, status } = await requestAI('/api/ai/chat', signal, body)
     signal.throwIfAborted()
     report.latest = usageOf(result?.usage)
     if (isModelId(result?.model) && (!model || result.model === model)) report.model = result.model
+    if (status === 409 && result?.code === 'stale_confirmation') throw new StaleConfirmationError()
     if (error) throw new Error(error)
-    if (result?.status === 'unsupported' || result?.status === 'partial') throw new Error(errors.unsupported)
     if (result?.code) throw new Error(errorMessage(result.code) ?? errors.invalid)
-    if ((result?.status !== undefined && result.status !== 'ok') || (result?.role !== undefined && result.role !== role)
-      || (result?.model != null && !report.model)
-      || typeof result?.summary !== 'string' || !result.summary.trim() || !validScreen(result.screen)) {
-      throw new Error(errors.invalid)
-    }
+    if ((result?.model != null && !report.model) || !nonempty(result?.summary)) throw new Error(errors.invalid)
     if (report.model) report.limit = limitOf(result.rate_limit)
-    return { screen: result.screen, summary: result.summary }
+    if (legacy && !result.applied) {
+      if (result.status === 'unsupported' || result.status === 'partial') throw new Error(errors.unsupported)
+      if ((result.status !== undefined && result.status !== 'ok') || (result.role !== undefined && result.role !== role)
+        || !validScreen(result.screen, role)) throw new Error(errors.invalid)
+      return { screen: result.screen, summary: result.summary }
+    }
+    if (!validResult(result, included, target, request, answer) || (legacy && result.role !== role)) throw new Error(errors.invalid)
+    return result
   } finally {
     if (!signal.aborted) onReport(report)
   }
